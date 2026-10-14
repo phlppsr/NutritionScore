@@ -1,6 +1,8 @@
-# Data and outputs (too large / not redistributable)
-data/
-outputs/
+data/*
+!data/.gitkeep
+outputs/*
+!outputs/.gitkeep
+
 *.pt
 *.pth
 *.npy
