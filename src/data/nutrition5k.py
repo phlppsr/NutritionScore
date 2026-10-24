@@ -99,8 +99,8 @@ def load_split_ids(out_dir: Path, name: str) -> list[str]:
 
 
 if __name__ == '__main__':
-    data_path = 'C:/Users/schae/NutritionScore/data'
-    df = load_index(data_path)
+    ROOT = Path(__file__).resolve().parents[2]   # data -> src -> Repo-Root
+    df = load_index(ROOT / "data")
     data_dict = make_val_split(df, 0.1, 42)
 
     save_split_ids(data_dict, "./Splits")
