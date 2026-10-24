@@ -101,7 +101,7 @@ def load_split_ids(out_dir: Path, name: str) -> list[str]:
 if __name__ == '__main__':
     data_path = 'C:/Users/schae/NutritionScore/data'
     df = load_index(data_path)
-    data_dict = make_val_split(df, 0.2, 42)
+    data_dict = make_val_split(df, 0.1, 42)
 
     save_split_ids(data_dict, "./Splits")
     print(load_split_ids("./Splits", "train"))
