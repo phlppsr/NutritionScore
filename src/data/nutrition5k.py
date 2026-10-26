@@ -1,6 +1,35 @@
-from pathlib import Path
 import numpy as np
 import pandas as pd
+from pathlib import Path
+from masks import TARGET_COLUMNS
+
+def load_dish_targets(data_root: Path) -> dict[str, np.ndarray]:
+    """Reads hand_annotations/data/dish_nutrition.csv and returns {dish_id: array of 5 floats}.
+    Order of the 5 values: mass, calories, fat, carb, protein (float32)."""
+
+    data_root = Path(data_root)
+    csv_path = data_root / "hand_annotations" / "data" / "dish_nutrition.csv"
+
+    if not csv_path.exists():
+        raise FileNotFoundError(f"Not found: {csv_path}")
+
+    df = pd.read_csv(csv_path, dtype={'dish_id': str})
+
+    needed = {"dish_id", "mass", "calories", "fat", "carb", "protein"}
+
+    missing = needed - set(df.columns)
+    if missing: 
+        raise ValueError(f"There are missing columns in the csv: {missing}")
+    # 5. loop over the rows, put the 5 values into one float32 array per dish
+    dishes = {}
+    for _, dish in df.iterrows():
+        dish_values = []
+        for col in TARGET_COLUMNS:
+            dish_values.append(dish[col])
+        dishes[dish["dish_id"]] = np.array(dish_values, np.float32)
+
+    return dishes
+
 
 def load_index(data_root: Path) -> pd.DataFrame:
     """read subset_filtered.csv, just keep == 1, sorted by dish_id"""
