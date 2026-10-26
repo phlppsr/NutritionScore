@@ -123,8 +123,89 @@ class NutritionDataset(Dataset):
 
 
 def collate_fn(batch):
-    """Pads a list of dishes to K_max / C_max and stacks them to a batch."""
+    """Pads a list of dishes to K_max / C_max and stacks them to a batch.
 
+    Returns a dict:
+    image        [B, 3, 384, 384]        float32
+    masks        [B, K_max, 480, 640]    bool      (padding = False)
+    mask_valid   [B, K_max]              bool      (True = real mask, False = padding)
+    mask_class   [B, K_max]              int64     (padding = 0)
+    ingr_has_gt  [B, K_max]              bool      (padding = False)
+    cls_index    [B, K_max]              int64     (padding = 0)
+    y_ingr       [B, K_max, 5]           float32   (padding = 0)
+    y_cls        [B, C_max, 5]           float32   (padding = 0)
+    cls_has_gt   [B, C_max]              bool      (padding = False)
+    y_dish       [B, 5]                  float32
+    dish_id      list of B strings
+
+    Careful later: the padding of cls_index is 0, so multiply the predictions with
+    mask_valid BEFORE they are summed up per class slot, otherwise the padding is added to slot 0.
+    """
+    batch_size = len(batch)
+
+    # K_max = most masks of a dish in this batch, C_max = most class slots
+    k_max = 0
+    c_max = 0
+    for item in batch:
+        if item["masks"].shape[0] > k_max:
+            k_max = item["masks"].shape[0]
+        if item["y_cls"].shape[0] > c_max:
+            c_max = item["y_cls"].shape[0]
+
+    # sizes that are the same for all dishes (taken from the first one)
+    height = batch[0]["masks"].shape[1]
+    width = batch[0]["masks"].shape[2]
+    num_targets = batch[0]["y_ingr"].shape[1]
+
+    # tensors that always have the same shape: just stack them
+    images = []
+    y_dish = []
+    dish_ids = []
+    for item in batch:
+        images.append(item["image"])
+        y_dish.append(item["y_dish"])
+        dish_ids.append(item["dish_id"])
+    images = torch.stack(images)
+    y_dish = torch.stack(y_dish)
+
+    # padded tensors in their final shape (zeros / False), the real values are copied in below
+    masks = torch.zeros(batch_size, k_max, height, width, dtype=torch.bool)
+    mask_valid = torch.zeros(batch_size, k_max, dtype=torch.bool)
+    mask_class = torch.zeros(batch_size, k_max, dtype=torch.long)
+    ingr_has_gt = torch.zeros(batch_size, k_max, dtype=torch.bool)
+    cls_index = torch.zeros(batch_size, k_max, dtype=torch.long)
+    y_ingr = torch.zeros(batch_size, k_max, num_targets, dtype=torch.float32)
+    y_cls = torch.zeros(batch_size, c_max, num_targets, dtype=torch.float32)
+    cls_has_gt = torch.zeros(batch_size, c_max, dtype=torch.bool)
+
+    # copy the real entries of every dish into the first k (masks) / c (slots) positions
+    for i, item in enumerate(batch):
+        k = item["masks"].shape[0]
+        c = item["y_cls"].shape[0]
+
+        masks[i, :k] = item["masks"]
+        mask_valid[i, :k] = True
+        mask_class[i, :k] = item["mask_class"]
+        ingr_has_gt[i, :k] = item["ingr_has_gt"]
+        cls_index[i, :k] = item["cls_index"]
+        y_ingr[i, :k] = item["y_ingr"]
+
+        y_cls[i, :c] = item["y_cls"]
+        cls_has_gt[i, :c] = item["cls_has_gt"]
+
+    return {
+        "image": images,
+        "masks": masks,
+        "mask_valid": mask_valid,
+        "mask_class": mask_class,
+        "ingr_has_gt": ingr_has_gt,
+        "cls_index": cls_index,
+        "y_ingr": y_ingr,
+        "y_cls": y_cls,
+        "cls_has_gt": cls_has_gt,
+        "y_dish": y_dish,
+        "dish_id": dish_ids,
+    }
 
 
 if __name__ == '__main__':
@@ -133,9 +214,19 @@ if __name__ == '__main__':
     ds = NutritionDataset(ROOT / "data", ROOT / "splits", "train", ROOT / "configs")
     print("train dishes:", len(ds))
 
-    item = ds[0]
+    item = ds[0] # --> ds.__getitem__(0)
     for key, value in item.items():
         if isinstance(value, torch.Tensor):
             print(key, tuple(value.shape), value.dtype)
         else:
             print(key, value)
+
+    testloader = torch.utils.data.DataLoader(ds, batch_size=4, shuffle=True, collate_fn=collate_fn)
+    batch = next(iter(testloader))
+    print("--- batch ---")
+    for key, value in batch.items():
+        if isinstance(value, torch.Tensor):
+            print(key, tuple(value.shape), value.dtype)
+        else:
+            print(key, value)
+    print("real masks per dish:", batch["mask_valid"].sum(dim=1).tolist())

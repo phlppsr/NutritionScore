@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from masks import TARGET_COLUMNS
+from src.data.masks import TARGET_COLUMNS
 
 def load_dish_targets(data_root: Path) -> dict[str, np.ndarray]:
     """Reads hand_annotations/data/dish_nutrition.csv and returns {dish_id: array of 5 floats}.
