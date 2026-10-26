@@ -157,9 +157,9 @@ def build_dish_targets(rows: pd.DataFrame, vocab: dict[str, int]) -> dict:
     for k in range(num_masks):
         slot = cls_index[k]
         if ingr_has_gt[k]:
-            y_cls[slot] += y_ingr[k]
+            y_cls[slot] += y_ingr[k] # adding 2 masks of the same class
         else:
-            cls_has_gt[slot] = False
+            cls_has_gt[slot] = False # there are some gt labels missing
     y_cls[~cls_has_gt] = 0.0
 
     return {
@@ -173,5 +173,26 @@ def build_dish_targets(rows: pd.DataFrame, vocab: dict[str, int]) -> dict:
 if __name__ == "__main__":
     ROOT = Path(__file__).resolve().parents[2]   # data -> src -> Repo-Root
     df = load_ingredient_table(ROOT / "data")
+    vocab = build_class_vocab(df)
+    save_class_vocab(vocab, ROOT / "configs")
 
-    build_class_vocab(df)
+    # testing one specific dish
+    dish_id = "dish_1558725621"
+    rows = get_dish_ingredients(df, dish_id)
+    mask = load_mask(ROOT / "data", dish_id)
+    label_values = rows["label_value"].tolist()
+    splitted_masks = split_mask(mask, label_values)
+    targets = build_dish_targets(rows, vocab)
+
+    print("mask shape:", mask.shape, "dtype:", mask.dtype)
+    print("mask unique values:", np.unique(mask))
+    print("single masks shape:", splitted_masks.shape)
+
+    print("pixel sums vs. mask_pixels:")
+    pixel_sums = splitted_masks.sum(axis=(1, 2))
+    for label, name, got, expected in zip(label_values, rows["annotation_name"], pixel_sums, rows["mask_pixels"]):
+        print(f"  label {label} ({name}): sum={got}, mask_pixels={expected}")
+
+    print("targets:")
+    for key, value in targets.items():
+        print(f"  {key}: shape={value.shape}, value=\n{value}")
