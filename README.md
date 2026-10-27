@@ -46,8 +46,10 @@ tests/      sanity checks
 
 ```bash
 git clone <repo-url>
-cd nutrition-seg
-python -m venv .venv && source .venv/bin/activate
+cd NutritionScore
+python -m venv .venv
+source .venv/bin/activate        # Linux / macOS
+.venv\Scripts\Activate.ps1       # Windows PowerShell
 pip install -r requirements.txt
 ```
 
@@ -55,7 +57,7 @@ pip install -r requirements.txt
 
 Data is **not** included in this repository.
 
-1. **Nutrition5k** (CC BY 4.0): metadata, splits and `realsense_overhead` images from the Google Cloud bucket `nutrition5k_dataset` (see `scripts/download_data.sh`; requires `gsutil`).
+1. **Nutrition5k** (CC BY 4.0): metadata, splits and `realsense_overhead` images from the Google Cloud bucket `nutrition5k_dataset` (see `scripts/download_data.py`; requires `git` and `gsutil`).
 2. **Ingredient masks** (CC BY 4.0): from the repository of Hand et al., https://github.com/liamhand/ingredient-level-nutrition-regression
 
 Place everything under `data/` (git-ignored).
@@ -65,7 +67,7 @@ Place everything under `data/` (git-ignored).
 _TODO: fill in once the pipeline exists._
 
 ```bash
-bash scripts/download_data.sh
+python scripts/download_data.py --out data
 python scripts/make_splits.py
 python scripts/precompute_depth.py
 python src/train.py --config configs/m1.yaml --seed 42
