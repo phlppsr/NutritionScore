@@ -51,5 +51,28 @@ def compute_metrics(pred, gt):
         metrics["mae_" + name] = float(mae[i])
         metrics["pmae_" + name] = float(pmae[i])
     metrics["mean_pmae"] = float(avg_pmae)
-    
+
     return metrics
+
+
+
+if __name__ == "__main__":
+    import json
+
+    gt = np.array([[100, 50], [80, 40], [120, 60]], dtype=np.float32)
+    pred = np.array([[90, 55], [88, 30], [118, 62]], dtype=np.float32)
+
+    print("mae:  ", mae_per_nutrient(pred, gt))
+    print("pmae: ", pmae_per_nutrient(pred, gt)) 
+    print("mean: ", mean_pmae(pred, gt)) 
+
+
+    gt5 = np.array([[300, 400, 20, 40, 30],
+                    [150, 200, 10, 20, 15],
+                    [450, 600, 30, 60, 45]], dtype=np.float32)
+    pred5 = gt5 * 1.1
+
+    metrics = compute_metrics(pred5, gt5)
+    print(json.dumps(metrics, indent=2)) 
+
+    print("perfect:", compute_metrics(gt5, gt5)["mean_pmae"])

@@ -65,7 +65,7 @@ class NutritionDataset(Dataset):
         if random.random() < 0.5:
             image = image.flip(-1)
             masks = masks.flip(-1)
-        # 2. coin flip for a vertical flip   -> if True: flip image and masks along the second last dim
+        # 2. coin flip for a vertical flip -> if True: flip image and masks along the second last dim
         if random.random() < 0.5:
             image = image.flip(-2)
             masks = masks.flip(-2)
