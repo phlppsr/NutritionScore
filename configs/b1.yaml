@@ -1,0 +1,20 @@
+# B1: direct regression, whole image -> 5 dish values
+exp_id: b1
+model: b1
+seed: 42
+
+data_root: data
+image_size: 384
+output_stride: 32
+pretrained: true
+
+epochs: 300
+batch_size: 8
+lr: 0.0001
+lr_decay: 0.99 
+patience: null 
+amp: true 
+num_workers: 0
+
+overfit_n: null 
+max_batches: null 
