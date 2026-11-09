@@ -125,7 +125,6 @@ def main():
     metrics["split"] = args.split
     metrics["n_dishes"] = len(dish_ids)
     metrics["by_num_ingr"] = metrics_by_complexity(pred, gt, num_ingr)
-    metrics["git_hash"] = (run_dir / "git_hash.txt").read_text().strip()
 
     # the test split gets the plain file names, every other split gets a suffix
     suffix = ""

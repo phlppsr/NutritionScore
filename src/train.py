@@ -5,13 +5,12 @@ Usage (from the repo root):
     python -m src.train --config configs/b1.yaml --max-batches 3 --epochs 1      # timing
     python -m src.train --config configs/b1.yaml --overfit 8 --epochs 100        # overfit test
 
-Output: outputs/<exp_id>/seed<seed>/ with config.yaml, git_hash.txt, train_log.csv, best.pt
+Output: outputs/<exp_id>/seed<seed>/ with config.yaml, train_log.csv, best.pt
 """
 
 import argparse
 import csv
 import random
-import subprocess
 import time
 from pathlib import Path
 
@@ -147,14 +146,11 @@ def main():
     use_amp = cfg["amp"] and device.type == "cuda"
     print("device:", device, "| mixed precision:", use_amp)
 
-    # output folder + reproducibility files
+    # output folder + the config used for this run
     out_dir = ROOT / "outputs" / cfg["exp_id"] / ("seed" + str(cfg["seed"]))
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "config.yaml", "w") as f:
         yaml.safe_dump(cfg, f)
-    git_hash = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
-                              text=True, cwd=ROOT).stdout.strip()
-    (out_dir / "git_hash.txt").write_text(git_hash)
 
     train_loader, val_loader = make_loaders(cfg, device)
     print("train dishes:", len(train_loader.dataset), "| val dishes:", len(val_loader.dataset))
