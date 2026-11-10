@@ -110,7 +110,8 @@ def main():
 
     # data: no augmentation, the order does not matter
     dataset = NutritionDataset(ROOT / cfg["data_root"], ROOT / "splits", args.split,
-                               ROOT / "configs", image_size=cfg["image_size"], augment=False)
+                               ROOT / "configs", image_size=cfg["image_size"], augment=False,
+                               preproc=cfg["preproc"])
     loader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=False,
                         num_workers=cfg["num_workers"], collate_fn=collate_fn)
 

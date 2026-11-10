@@ -7,8 +7,10 @@ import numpy as np
 import torch
 from PIL import Image
 from torch.utils.data import Dataset
+import torchvision.transforms as T
 import torchvision.transforms.functional as F
 
+from src.data.crop import crop_left_strip
 from src.data.nutrition5k import load_split_ids, load_dish_targets
 from src.data.masks import (
     load_ingredient_table,
@@ -27,13 +29,34 @@ JITTER = 0.2
 
 
 class NutritionDataset(Dataset):
-    """One item per dish. Returns a dict of tensors (see __getitem__)."""
+    """One item per dish. Returns a dict of tensors (see __getitem__).
 
-    def __init__(self, data_root, split_dir, split_name, vocab_dir, image_size=384, augment=False):
+    preproc = "crop": cut the left 25 % away (480 x 480), scale evenly to image_size.
+                      Image, masks (and later depth) are cut the same way. Used by B1-s, M1-M4.
+    preproc = "hand": preprocessing of Hand et al. (B1, B2). The augmentation is part of it:
+                      train = horizontal flip + RandomResizedCrop, eval = Resize + CenterCrop.
+                      The masks are NOT cut to fit the image in this mode -> only for models that
+                      do not use masks (B1).
+    """
+
+    def __init__(self, data_root, split_dir, split_name, vocab_dir, image_size=384, augment=False,
+                 preproc="crop"):
         """Loads everything that is needed once (cheap), but no images yet."""
         self.data_root = Path(data_root)
         self.image_size = image_size
         self.augment = augment
+        self.preproc = preproc
+
+        # preprocessing "hand" (Hand et al., nutrient_regression.py): geometry only,
+        # the conversion to a tensor happens in _load_image
+        self.hand_train_tf = T.Compose([
+            T.RandomHorizontalFlip(p=0.5),
+            T.RandomResizedCrop(image_size, scale=(0.8, 1.0), ratio=(0.9, 1.1)),
+        ])
+        self.hand_eval_tf = T.Compose([
+            T.Resize(image_size),
+            T.CenterCrop(image_size),
+        ])
         self.ids = load_split_ids(split_dir, split_name)
         self.ingredient_table = load_ingredient_table(data_root)
         self.vocab = load_class_vocab(vocab_dir)
@@ -51,10 +74,22 @@ class NutritionDataset(Dataset):
 
         file_path = self.data_root / "nutrition5k" / "imagery" / "realsense_overhead" / dish_id / "rgb.png"
         img = Image.open(file_path).convert("RGB")
+
+        # "hand": Hand's geometry (random in train, fixed in eval) on the PIL image
+        if self.preproc == "hand":
+            if self.augment:
+                img = self.hand_train_tf(img)
+            else:
+                img = self.hand_eval_tf(img)
+
         arr = np.array(img)
         tensor = torch.from_numpy(arr).permute(2, 0, 1) # H, W, C -> C, H, W
         tensor = tensor.float() / 255.0
-        tensor = F.resize(tensor, [self.image_size, self.image_size], antialias=True)
+
+        # "crop": cut the left strip (-> 480 x 480), then scale evenly (no distortion)
+        if self.preproc == "crop":
+            tensor = crop_left_strip(tensor)
+            tensor = F.resize(tensor, [self.image_size, self.image_size], antialias=True)
         return tensor
 
 
@@ -80,7 +115,7 @@ class NutritionDataset(Dataset):
     def __getitem__(self, index):
         """Returns one dish as a dict:
         image        [3, 384, 384]  float32
-        masks        [K, 480, 640]  bool
+        masks        [K, 480, 480]  bool   (crop; in hand mode [K, 480, 640] and not aligned to the image)
         mask_class   [K]            int64
         ingr_has_gt  [K]            bool
         cls_index    [K]            int64
@@ -95,6 +130,8 @@ class NutritionDataset(Dataset):
         label_values = ingredients["label_value"].tolist()
         mask = load_mask(self.data_root, dish_id)
         single_masks = split_mask(mask, label_values)
+        if self.preproc == "crop":
+            single_masks = crop_left_strip(single_masks)    # [K, 480, 640] -> [K, 480, 480]
         targets = build_dish_targets(ingredients, self.vocab)
         image = self._load_image(dish_id)
         y_dish = self.dish_targets[dish_id]
@@ -102,7 +139,8 @@ class NutritionDataset(Dataset):
         single_masks = torch.from_numpy(single_masks)
         y_dish = torch.from_numpy(y_dish.copy())
 
-        if self.augment:
+        # "hand" has its augmentation already inside _load_image
+        if self.augment and self.preproc == "crop":
             image, single_masks = self._augment(image, single_masks)
 
         # normalize the image (after the jitter, which needs the 0..1 range)
@@ -127,7 +165,7 @@ def collate_fn(batch):
 
     Returns a dict:
     image        [B, 3, 384, 384]        float32
-    masks        [B, K_max, 480, 640]    bool      (padding = False)
+    masks        [B, K_max, 480, 480]    bool      (padding = False)
     mask_valid   [B, K_max]              bool      (True = real mask, False = padding)
     mask_class   [B, K_max]              int64     (padding = 0)
     ingr_has_gt  [B, K_max]              bool      (padding = False)
@@ -230,3 +268,8 @@ if __name__ == '__main__':
         else:
             print(key, value)
     print("real masks per dish:", batch["mask_valid"].sum(dim=1).tolist())
+
+    ds_hand = NutritionDataset(ROOT / "data", ROOT / "splits", "train", ROOT / "configs", preproc="hand")
+    item_hand = ds_hand[0]
+    print("--- hand mode ---")
+    print("image", tuple(item_hand["image"].shape), "masks", tuple(item_hand["masks"].shape))

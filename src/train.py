@@ -41,9 +41,11 @@ def make_loaders(cfg, device):
     vocab_dir = ROOT / "configs"
 
     train_ds = NutritionDataset(data_root, split_dir, "train", vocab_dir,
-                                image_size=cfg["image_size"], augment=True)
+                                image_size=cfg["image_size"], augment=True,
+                                preproc=cfg["preproc"])
     val_ds = NutritionDataset(data_root, split_dir, "val", vocab_dir,
-                              image_size=cfg["image_size"], augment=False)
+                              image_size=cfg["image_size"], augment=False,
+                              preproc=cfg["preproc"])
 
     # overfit test: only the first n train dishes, no augmentation, val = the same dishes
     if cfg["overfit_n"] is not None:

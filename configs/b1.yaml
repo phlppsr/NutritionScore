@@ -5,6 +5,7 @@ seed: 42
 
 data_root: data
 image_size: 384
+preproc: hand             # hand = Hand et al. (B1, B2) | crop = left 25 % cut + even resize (B1-s, M1-M4)
 output_stride: 32
 pretrained: true
 

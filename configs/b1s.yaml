@@ -1,0 +1,21 @@
+# B1-s: like B1, but with our crop preprocessing (left 25 % cut, even resize, flips + color jitter)
+exp_id: b1s
+model: b1
+seed: 42
+
+data_root: data
+image_size: 384
+preproc: crop             # hand = Hand et al. (B1, B2) | crop = left 25 % cut + even resize (B1-s, M1-M4)
+output_stride: 32
+pretrained: true
+
+epochs: 300
+batch_size: 8
+lr: 0.0001
+lr_decay: 0.99 
+patience: null 
+amp: true 
+num_workers: 0
+
+overfit_n: null 
+max_batches: null 

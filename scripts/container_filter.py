@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """
-CAP 5410 - Gefaess-Filter: Schuesseln/Schalen von flachen Tellern trennen.
-
 Zwei Schritte:
 
   1) survey  - berechnet pro Gericht eine einfache Hoehen-Kennzahl aus der Tiefe,
@@ -22,10 +20,6 @@ Aufruf (aus dem Ordner scripts, Daten in ..\\data):
   python container_filter.py apply --data ..\\data
 
 Braucht: numpy, pillow   (pip install numpy pillow)
-
-Wichtige Annahme (bitte pruefen): Die Kamera ist fest montiert, die Tischtiefe also bei allen
-Gerichten ungefaehr gleich. survey gibt dazu eine Kontrollzahl aus. Die Kennzahl ist nur eine
-SORTIERHILFE - entschieden wird per Auge. Hohe Speisen (z. B. Burger) sind auch weit vorne.
 """
 import argparse
 import csv
