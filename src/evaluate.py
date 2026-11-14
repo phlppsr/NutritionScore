@@ -32,8 +32,11 @@ def predict_dish(model_name, model, batch):
     """The 5 dish values for every dish in the batch -> [B, 5]."""
     if model_name == "b1":
         return model(batch["image"])
-    # later: B2 / M1 -> sum the per-mask predictions of a dish
-    #        (multiply with mask_valid before summing)
+    if model_name == "b2":
+        pred_ingr = model.forward_crops(batch["crops"], batch["mask_valid"])    # [B, K_max, 5]
+        pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)               # padding -> 0
+        return pred_ingr.sum(dim=1)     # dish = sum over ALL masks (also those without own GT, as Hand et al.)
+    # later: M1 -> the same sum over the per-mask predictions
 
 
 def predict_all(model, loader, cfg, device, use_amp):
@@ -50,6 +53,8 @@ def predict_all(model, loader, cfg, device, use_amp):
         for batch in loader:
             batch["image"] = batch["image"].to(device)
             batch["mask_valid"] = batch["mask_valid"].to(device)
+            if "crops" in batch:
+                batch["crops"] = batch["crops"].to(device)
 
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 pred = predict_dish(cfg["model"], model, batch)
@@ -111,7 +116,7 @@ def main():
     # data: no augmentation, the order does not matter
     dataset = NutritionDataset(ROOT / cfg["data_root"], ROOT / "splits", args.split,
                                ROOT / "configs", image_size=cfg["image_size"], augment=False,
-                               preproc=cfg["preproc"])
+                               preproc=cfg["preproc"], with_crops=cfg["model"] == "b2")
     loader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=False,
                         num_workers=cfg["num_workers"], collate_fn=collate_fn)
 

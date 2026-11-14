@@ -1,4 +1,4 @@
-"""Full model: backbone + head. Now only B1 (whole image -> 5 dish values)."""
+"""Full model: backbone + head. B1 (whole image -> 5 dish values) and B2 (one cutout per ingredient)."""
 
 import torch
 import torch.nn as nn
@@ -18,6 +18,19 @@ class NutritionNet(nn.Module):
         feats = self.backbone(image) # [B, 2048, 12, 12]
         return self.head(feats) # [B, 5]
 
+    def forward_crops(self, crops, mask_valid):
+        """B2: the same network, but applied to one cutout per ingredient.
+        crops [B, K_max, 3, 384, 384], mask_valid [B, K_max] -> [B, K_max, 5] (padding slots = 0)"""
+        b = mask_valid.shape[0]
+        k = mask_valid.shape[1]
+
+        real_crops = crops[mask_valid]                  # only the real cutouts: [N, 3, 384, 384]
+        pred = self.forward(real_crops)                 # [N, 5]
+
+        out = torch.zeros(b, k, pred.shape[1], device=pred.device, dtype=pred.dtype)
+        out[mask_valid] = pred                          # put every prediction back to its (dish, mask) slot
+        return out
+
 
 if __name__ == "__main__":
     # run from the repo root:  python -m src.models.nutrition_net
@@ -30,6 +43,13 @@ if __name__ == "__main__":
     # 1. shape check with random input
     x = torch.randn(2, 3, 384, 384)
     print("output:", tuple(model(x).shape)) # expect (2, 5)
+
+    # 1b. B2: cutouts of 2 dishes (2 and 1 real masks, the rest is padding)
+    crops = torch.randn(2, 3, 3, 384, 384)
+    mask_valid = torch.tensor([[True, True, False], [True, False, False]])
+    out = model.forward_crops(crops, mask_valid)
+    print("B2 output:", tuple(out.shape))                         # expect (2, 3, 5)
+    print("padding slots are exactly 0:", bool((out[~mask_valid] == 0).all()))   # expect True
 
     # 2. one real batch: image -> model -> loss -> backward
     ROOT = Path(__file__).resolve().parents[2]

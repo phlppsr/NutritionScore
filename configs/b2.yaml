@@ -1,0 +1,21 @@
+# B2: ingredient crops (Hand et al.): every mask is cut out on a black background, one prediction per cutout, summed per dish
+exp_id: b2
+model: b2
+seed: 42
+
+data_root: data
+image_size: 384
+preproc: hand             # hand = Hand et al. (B1, B2) | crop = left 25 % cut + even resize (B1-s, M1-M4)
+output_stride: 32
+pretrained: true
+
+epochs: 200               # protocol of 12.11.; lr_decay is decided together with the B1 re-run
+batch_size: 2              # DISHES per step (about 5-6 cutouts; at most 20 per step, so a T4 does not run out of memory)
+lr: 0.0001
+lr_decay: 0.99 
+patience: null 
+amp: true 
+num_workers: 0
+
+overfit_n: null 
+max_batches: null 

@@ -20,7 +20,7 @@ import yaml
 from torch.utils.data import DataLoader
 
 from src.data.dataset import NutritionDataset, collate_fn
-from src.losses import dish_loss
+from src.losses import dish_loss, ingredient_loss
 from src.models.nutrition_net import NutritionNet
 
 ROOT = Path(__file__).resolve().parents[1] 
@@ -40,12 +40,14 @@ def make_loaders(cfg, device):
     split_dir = ROOT / "splits"
     vocab_dir = ROOT / "configs"
 
+    with_crops = cfg["model"] == "b2"     # B2 needs one cutout per mask
+
     train_ds = NutritionDataset(data_root, split_dir, "train", vocab_dir,
                                 image_size=cfg["image_size"], augment=True,
-                                preproc=cfg["preproc"])
+                                preproc=cfg["preproc"], with_crops=with_crops)
     val_ds = NutritionDataset(data_root, split_dir, "val", vocab_dir,
                               image_size=cfg["image_size"], augment=False,
-                              preproc=cfg["preproc"])
+                              preproc=cfg["preproc"], with_crops=with_crops)
 
     # overfit test: only the first n train dishes, no augmentation, val = the same dishes
     if cfg["overfit_n"] is not None:
@@ -76,11 +78,21 @@ def to_device(batch, device):
     return moved
 
 
+def predict(model_name, model, batch):
+    """Raw output of the model: B1 -> [B, 5] dish values, B2 -> [B, K_max, 5] values per mask."""
+    if model_name == "b1":
+        return model(batch["image"])
+    if model_name == "b2":
+        return model.forward_crops(batch["crops"], batch["mask_valid"])
+
+
 def compute_loss(model_name, pred, batch):
     """Picks the loss that belongs to the model."""
     if model_name == "b1":
         return dish_loss(pred, batch["y_dish"])
-    # later: B2 / M1 -> ingredient_loss(pred, batch)
+    if model_name == "b2":
+        return ingredient_loss(pred, batch)
+    # later: M1 -> ingredient_loss(pred, batch)
 
 
 def run_epoch(model, loader, cfg, device, optimizer=None, scaler=None, use_amp=False):
@@ -103,7 +115,7 @@ def run_epoch(model, loader, cfg, device, optimizer=None, scaler=None, use_amp=F
 
         with torch.set_grad_enabled(training):
             with torch.autocast(device_type=device.type, enabled=use_amp):
-                pred = model(batch["image"])
+                pred = predict(cfg["model"], model, batch)
             loss = compute_loss(cfg["model"], pred.float(), batch) 
 
         if training:

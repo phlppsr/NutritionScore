@@ -37,15 +37,20 @@ class NutritionDataset(Dataset):
                       train = horizontal flip + RandomResizedCrop, eval = Resize + CenterCrop.
                       The masks are NOT cut to fit the image in this mode -> only for models that
                       do not use masks (B1).
+
+    with_crops = True (only together with preproc "hand", used by B2): every dish also returns one
+                      cutout per mask (the image with everything outside the mask painted black,
+                      exactly like the cutouts of Hand et al.), each one preprocessed on its own.
     """
 
     def __init__(self, data_root, split_dir, split_name, vocab_dir, image_size=384, augment=False,
-                 preproc="crop"):
+                 preproc="crop", with_crops=False):
         """Loads everything that is needed once (cheap), but no images yet."""
         self.data_root = Path(data_root)
         self.image_size = image_size
         self.augment = augment
         self.preproc = preproc
+        self.with_crops = with_crops
 
         # preprocessing "hand" (Hand et al., nutrient_regression.py): geometry only,
         # the conversion to a tensor happens in _load_image
@@ -68,12 +73,16 @@ class NutritionDataset(Dataset):
         return len(self.ids)
 
 
-    def _load_image(self, dish_id):
-        """Loads rgb.png and returns a float tensor [3, image_size, image_size], values 0..1
-        (not normalized yet, the color jitter needs the 0..1 range)."""
-
+    def _read_rgb(self, dish_id):
+        """Loads rgb.png as a PIL image (640 x 480)."""
         file_path = self.data_root / "nutrition5k" / "imagery" / "realsense_overhead" / dish_id / "rgb.png"
-        img = Image.open(file_path).convert("RGB")
+        return Image.open(file_path).convert("RGB")
+
+
+    def _prepare(self, img):
+        """PIL image (640 x 480) -> float tensor [3, image_size, image_size], values 0..1
+        (not normalized yet, the color jitter needs the 0..1 range).
+        Used for the whole image and, in B2, for every cutout (random parts are drawn anew per call)."""
 
         # "hand": Hand's geometry (random in train, fixed in eval) on the PIL image
         if self.preproc == "hand":
@@ -91,6 +100,24 @@ class NutritionDataset(Dataset):
             tensor = crop_left_strip(tensor)
             tensor = F.resize(tensor, [self.image_size, self.image_size], antialias=True)
         return tensor
+
+
+    def _load_image(self, dish_id):
+        """The whole image of a dish as a float tensor [3, image_size, image_size], values 0..1."""
+        return self._prepare(self._read_rgb(dish_id))
+
+
+    def _make_crops(self, dish_id, full_masks):
+        """One cutout per mask (B2): the image with everything outside the mask black,
+        preprocessed like the whole image, then normalized.
+        full_masks: [K, 480, 640] bool, NOT cropped. Returns [K, 3, image_size, image_size]."""
+        rgb = np.array(self._read_rgb(dish_id))                  # [480, 640, 3] uint8
+        crops = []
+        for k in range(full_masks.shape[0]):
+            cutout = rgb * full_masks[k][:, :, None]             # outside the mask -> 0 (black)
+            tensor = self._prepare(Image.fromarray(cutout))
+            crops.append(F.normalize(tensor, IMAGENET_MEAN, IMAGENET_STD))
+        return torch.stack(crops)
 
 
     def _augment(self, image, masks):
@@ -123,13 +150,15 @@ class NutritionDataset(Dataset):
         y_cls        [C, 5]         float32
         cls_has_gt   [C]            bool
         y_dish       [5]            float32
-        dish_id      str """
+        dish_id      str
+        crops        [K, 3, 384, 384] float32   only with with_crops=True (B2) """
 
         dish_id = self.ids[index]
         ingredients = get_dish_ingredients(self.ingredient_table, dish_id)
         label_values = ingredients["label_value"].tolist()
         mask = load_mask(self.data_root, dish_id)
         single_masks = split_mask(mask, label_values)
+        full_masks = single_masks                           # [K, 480, 640], needed for the cutouts
         if self.preproc == "crop":
             single_masks = crop_left_strip(single_masks)    # [K, 480, 640] -> [K, 480, 480]
         targets = build_dish_targets(ingredients, self.vocab)
@@ -146,7 +175,7 @@ class NutritionDataset(Dataset):
         # normalize the image (after the jitter, which needs the 0..1 range)
         image = F.normalize(image, IMAGENET_MEAN, IMAGENET_STD)
 
-        return {
+        item = {
             "image": image,
             "masks": single_masks,
             "mask_class": torch.from_numpy(targets["mask_class"]),
@@ -158,6 +187,9 @@ class NutritionDataset(Dataset):
             "y_dish": y_dish,
             "dish_id": dish_id,
         }
+        if self.with_crops:
+            item["crops"] = self._make_crops(dish_id, full_masks)
+        return item
 
 
 def collate_fn(batch):
@@ -175,6 +207,7 @@ def collate_fn(batch):
     cls_has_gt   [B, C_max]              bool      (padding = False)
     y_dish       [B, 5]                  float32
     dish_id      list of B strings
+    crops        [B, K_max, 3, 384, 384] float32   only if the items have crops (B2), padding = 0
 
     Careful later: the padding of cls_index is 0, so multiply the predictions with
     mask_valid BEFORE they are summed up per class slot, otherwise the padding is added to slot 0.
@@ -231,7 +264,16 @@ def collate_fn(batch):
         y_cls[i, :c] = item["y_cls"]
         cls_has_gt[i, :c] = item["cls_has_gt"]
 
-    return {
+    # B2: the cutouts, padded to K_max like the masks (the padding is never used by the model)
+    crops = None
+    if "crops" in batch[0]:
+        crop_size = batch[0]["crops"].shape[-1]
+        crops = torch.zeros(batch_size, k_max, 3, crop_size, crop_size, dtype=torch.float32)
+        for i, item in enumerate(batch):
+            k = item["crops"].shape[0]
+            crops[i, :k] = item["crops"]
+
+    result = {
         "image": images,
         "masks": masks,
         "mask_valid": mask_valid,
@@ -244,6 +286,9 @@ def collate_fn(batch):
         "y_dish": y_dish,
         "dish_id": dish_ids,
     }
+    if crops is not None:
+        result["crops"] = crops
+    return result
 
 
 if __name__ == '__main__':
@@ -273,3 +318,12 @@ if __name__ == '__main__':
     item_hand = ds_hand[0]
     print("--- hand mode ---")
     print("image", tuple(item_hand["image"].shape), "masks", tuple(item_hand["masks"].shape))
+
+    ds_b2 = NutritionDataset(ROOT / "data", ROOT / "splits", "train", ROOT / "configs",
+                             preproc="hand", with_crops=True)
+    print("--- B2 (with crops) ---")
+    print("crops of dish 0:", tuple(ds_b2[0]["crops"].shape))
+    b2_loader = torch.utils.data.DataLoader(ds_b2, batch_size=4, shuffle=True, collate_fn=collate_fn)
+    b2_batch = next(iter(b2_loader))
+    print("batch crops:", tuple(b2_batch["crops"].shape), "| real masks per dish:",
+          b2_batch["mask_valid"].sum(dim=1).tolist())
