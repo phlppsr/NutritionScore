@@ -1,0 +1,23 @@
+# M1-ng: M1 WITHOUT the global vector (ablation). Mask pooling: The whole image runs once through the backbone, every mask pools its own part of
+# the feature map; + global vector + class embedding -> MLP -> 5 values per mask, summed per dish.
+exp_id: m1ng
+model: m1
+seed: 42
+
+data_root: data
+image_size: 384
+preproc: crop             # hand = Hand et al. (B1, B2) | crop = left 25 % cut + even resize (B1-s, M1-M4)
+output_stride: 16         # 24 x 24 feature map (dilated layer4); 32 -> 12 x 12
+use_global: false         # no global vector -> MLP input = f_k + class embedding only
+pretrained: true
+
+epochs: 200
+batch_size: 8
+lr: 0.0001
+lr_decay: 0.985
+patience: null
+amp: true
+num_workers: 0
+
+overfit_n: null
+max_batches: null
