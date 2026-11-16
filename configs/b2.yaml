@@ -9,10 +9,10 @@ preproc: hand             # hand = Hand et al. (B1, B2) | crop = left 25 % cut +
 output_stride: 32
 pretrained: true
 
-epochs: 200               # protocol of 12.11.; lr_decay is decided together with the B1 re-run
-batch_size: 2              # DISHES per step (about 5-6 cutouts; at most 20 per step, so a T4 does not run out of memory)
+epochs: 200
+batch_size: 3                # DISHES per step (about 5-6 cutouts each; keeps a T4 within memory)
 lr: 0.0001
-lr_decay: 0.99 
+lr_decay: 0.985
 patience: null 
 amp: true 
 num_workers: 0
