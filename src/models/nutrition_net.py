@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 
 from src.models.backbone import Backbone
-from src.models.heads import BaselineHead
+from src.models.heads import BaselineHead, MaskPoolingHead
 
 
 class NutritionNet(nn.Module):
@@ -30,6 +30,30 @@ class NutritionNet(nn.Module):
         out = torch.zeros(b, k, pred.shape[1], device=pred.device, dtype=pred.dtype)
         out[mask_valid] = pred                          # put every prediction back to its (dish, mask) slot
         return out
+
+
+class MaskPoolingNet(nn.Module):
+    """M1: the whole image runs ONCE through the backbone, then every mask pools its own part
+    of the feature map (see MaskPoolingHead)."""
+
+    def __init__(self, output_stride=16, pretrained=True, use_global=True):
+        super().__init__()
+        self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
+        self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global)
+
+    def forward(self, image, masks, mask_class, mask_valid):
+        """image [B, 3, 384, 384], masks [B, K, 480, 480] bool, mask_class [B, K], mask_valid [B, K]
+        -> [B, K, 5] (one prediction per mask, padding slots = 0)"""
+        feats = self.backbone(image)                 # [B, 2048, 24, 24] (stride 16)
+        return self.head(feats, masks, mask_class, mask_valid)
+
+
+def build_model(cfg, pretrained):
+    """Picks the network that belongs to cfg["model"] (b1, b2 -> NutritionNet, m1 -> MaskPoolingNet)."""
+    if cfg["model"] == "m1":
+        return MaskPoolingNet(output_stride=cfg["output_stride"], pretrained=pretrained,
+                              use_global=cfg.get("use_global", True))
+    return NutritionNet(output_stride=cfg["output_stride"], pretrained=pretrained)
 
 
 if __name__ == "__main__":

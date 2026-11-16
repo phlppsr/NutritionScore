@@ -21,7 +21,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import NutritionDataset, collate_fn
 from src.losses import dish_loss, ingredient_loss
-from src.models.nutrition_net import NutritionNet
+from src.models.nutrition_net import build_model
 
 ROOT = Path(__file__).resolve().parents[1] 
 
@@ -40,7 +40,7 @@ def make_loaders(cfg, device):
     split_dir = ROOT / "splits"
     vocab_dir = ROOT / "configs"
 
-    with_crops = cfg["model"] == "b2"     # B2 needs one cutout per mask
+    with_crops = cfg["model"] == "b2" # B2 needs one cutout per mask
 
     train_ds = NutritionDataset(data_root, split_dir, "train", vocab_dir,
                                 image_size=cfg["image_size"], augment=True,
@@ -79,20 +79,21 @@ def to_device(batch, device):
 
 
 def predict(model_name, model, batch):
-    """Raw output of the model: B1 -> [B, 5] dish values, B2 -> [B, K_max, 5] values per mask."""
+    """Raw output of the model: B1 -> [B, 5] dish values, B2 and M1 -> [B, K_max, 5] values per mask."""
     if model_name == "b1":
         return model(batch["image"])
     if model_name == "b2":
         return model.forward_crops(batch["crops"], batch["mask_valid"])
+    if model_name == "m1":
+        return model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"])
 
 
 def compute_loss(model_name, pred, batch):
     """Picks the loss that belongs to the model."""
     if model_name == "b1":
         return dish_loss(pred, batch["y_dish"])
-    if model_name == "b2":
+    if model_name == "b2" or model_name == "m1":
         return ingredient_loss(pred, batch)
-    # later: M1 -> ingredient_loss(pred, batch)
 
 
 def run_epoch(model, loader, cfg, device, optimizer=None, scaler=None, use_amp=False):
@@ -169,7 +170,7 @@ def main():
     train_loader, val_loader = make_loaders(cfg, device)
     print("train dishes:", len(train_loader.dataset), "| val dishes:", len(val_loader.dataset))
 
-    model = NutritionNet(output_stride=cfg["output_stride"], pretrained=cfg["pretrained"])
+    model = build_model(cfg, pretrained=cfg["pretrained"])
     model = model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer, gamma=cfg["lr_decay"])

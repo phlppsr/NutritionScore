@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import NutritionDataset, collate_fn
 from src.metrics import compute_metrics, mean_pmae, NUTRIENT_NAMES
-from src.models.nutrition_net import NutritionNet
+from src.models.nutrition_net import build_model
 
 ROOT = Path(__file__).resolve().parents[1]   # src -> repo root
 
@@ -36,7 +36,10 @@ def predict_dish(model_name, model, batch):
         pred_ingr = model.forward_crops(batch["crops"], batch["mask_valid"])    # [B, K_max, 5]
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)               # padding -> 0
         return pred_ingr.sum(dim=1)     # dish = sum over ALL masks (also those without own GT, as Hand et al.)
-    # later: M1 -> the same sum over the per-mask predictions
+    if model_name == "m1":
+        pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"])
+        pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)
+        return pred_ingr.sum(dim=1)     # same dish sum as B2
 
 
 def predict_all(model, loader, cfg, device, use_amp):
@@ -53,6 +56,8 @@ def predict_all(model, loader, cfg, device, use_amp):
         for batch in loader:
             batch["image"] = batch["image"].to(device)
             batch["mask_valid"] = batch["mask_valid"].to(device)
+            batch["masks"] = batch["masks"].to(device)
+            batch["mask_class"] = batch["mask_class"].to(device)
             if "crops" in batch:
                 batch["crops"] = batch["crops"].to(device)
 
@@ -121,7 +126,7 @@ def main():
                         num_workers=cfg["num_workers"], collate_fn=collate_fn)
 
     # model: the weights come from best.pt, so no ImageNet download is needed
-    model = NutritionNet(output_stride=cfg["output_stride"], pretrained=False)
+    model = build_model(cfg, pretrained=False)
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location=device))
     model = model.to(device)
 
