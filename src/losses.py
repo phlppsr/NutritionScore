@@ -51,6 +51,36 @@ def ingredient_loss(pred_ingr, batch):
     return normalized_mae(pred_cls_flat, gt_cls_flat, cls_has_gt_flat)
     
 
+
+def gram_loss(pred_ingr, batch):
+    """M2: L1 on log(1 + grams) per class slot. pred_ingr [B, K, 5] (column 0 = predicted grams).
+    Same class-sum supervision as ingredient_loss: grams of all masks of one class are added first.
+    Slots without ground truth (cls_has_gt == False) are ignored. -> scalar tensor."""
+    num_slots = batch["y_cls"].shape[1]
+    pred_cls = sum_per_class(pred_ingr, batch["cls_index"], batch["mask_valid"], num_slots)   # [B, C, 5]
+
+    pred_grams = pred_cls[:, :, 0]                       # [B, C]
+    gt_grams = batch["y_cls"][:, :, 0]                   # [B, C]
+    abs_err = (torch.log1p(pred_grams) - torch.log1p(gt_grams)).abs()
+
+    valid = batch["cls_has_gt"]
+    abs_err = abs_err * valid
+    return abs_err.sum() / (valid.sum() + EPS)
+
+
+def dish_sum_loss(pred_ingr, batch):
+    """M2: normalized MAE of the dish values (= sum over all masks of the dish) against y_dish.
+    This part also covers masks without own ground truth and what the masks do not show. -> scalar tensor."""
+    pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)
+    pred_dish = pred_ingr.sum(dim=1)                     # [B, 5]
+    return dish_loss(pred_dish, batch["y_dish"])
+
+
+def m2_loss(pred_ingr, batch, w_gram=1.0, w_dish=1.0):
+    """M2 total loss = w_gram * gram_loss + w_dish * dish_sum_loss."""
+    return w_gram * gram_loss(pred_ingr, batch) + w_dish * dish_sum_loss(pred_ingr, batch)
+
+
 if __name__ == "__main__":
     # run from the repo root:  python -m src.losses
     from pathlib import Path
@@ -75,3 +105,10 @@ if __name__ == "__main__":
 
     print("ingredient_loss, pred = y_ingr     :", ingredient_loss(y_ingr, batch).item())      # expect ~0.0
     print("ingredient_loss, pred = 2 * y_ingr :", ingredient_loss(2 * y_ingr, batch).item())  # expect ~5.0
+
+    # ---- M2 ----
+    # pred = the true per-mask values: the grams are exactly right, so gram_loss must be 0
+    print("gram_loss, pred = y_ingr      :", gram_loss(y_ingr, batch).item())            # expect ~0.0
+    print("dish_sum_loss, pred = y_ingr  :", dish_sum_loss(y_ingr, batch).item())        # small but not 0 (masks do not cover the whole dish)
+    print("gram_loss, pred = 2 * y_ingr  :", gram_loss(2 * y_ingr, batch).item())        # clearly above 0 (about log 2 = 0.69 for large grams)
+    print("m2_loss (1, 1)                :", m2_loss(y_ingr, batch).item())

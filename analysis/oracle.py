@@ -41,7 +41,7 @@ def oracle_predictions(table, data_root, split_dir, vocab_dir, split="test"):
 
         for k in range(len(rows)):
             if targets["ingr_has_gt"][k]:
-                grams = targets["y_ingr"][k, 0]                    # column 0 = mass in grams
+                grams = targets["y_ingr"][k, 0] 
                 class_number = targets["mask_class"][k]
                 pred[i] += grams * table[class_number]
 

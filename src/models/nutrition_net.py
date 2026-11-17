@@ -1,10 +1,19 @@
 """Full model: backbone + head. B1 (whole image -> 5 dish values) and B2 (one cutout per ingredient)."""
 
+from pathlib import Path
+
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from src.models.backbone import Backbone
 from src.models.heads import BaselineHead, MaskPoolingHead
+from src.data.nutrient_table import build_nutrient_table
+
+ROOT = Path(__file__).resolve().parents[2]   # models -> src -> repo root
+
+# the network predicts log(1 + grams); capped so that expm1 cannot overflow (e ** 8 is about 3000 g)
+MAX_LOG_GRAMS = 8.0
 
 
 class NutritionNet(nn.Module):
@@ -47,12 +56,42 @@ class MaskPoolingNet(nn.Module):
         feats = self.backbone(image)                 # [B, 2048, 24, 24] (stride 16)
         return self.head(feats, masks, mask_class, mask_valid)
 
+class GramNet(nn.Module):
+    """M2: like M1, but the network predicts only the GRAMS of every ingredient (1 value per mask).
+    The nutrients come from the fixed table (nutrient per gram, train split only):
+        nutrients_k = grams_k * table[class_k]       -> [B, K, 5], column 0 = grams (table column 0 is 1)
+    The dish value is the sum over the masks (done outside, like B2 and M1)."""
+
+    def __init__(self, table, output_stride=16, pretrained=True, use_global=True):
+        super().__init__()
+        self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
+        self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global,
+                                    num_outputs=1)
+        # fixed, not trained, but saved in best.pt together with the weights
+        self.register_buffer("table", torch.as_tensor(table, dtype=torch.float32))   # [40, 5]
+
+    def forward(self, image, masks, mask_class, mask_valid):
+        """-> [B, K, 5] nutrients per mask (padding slots = 0)"""
+        feats = self.backbone(image)                                   # [B, 2048, 24, 24]
+        raw = self.head(feats, masks, mask_class, mask_valid)          # [B, K, 1]
+
+        log_grams = F.softplus(raw.float()).clamp(max=MAX_LOG_GRAMS)   # log(1 + grams) >= 0
+        grams = torch.expm1(log_grams)                                 # [B, K, 1]
+
+        nutrients = grams * self.table[mask_class]                     # [B, K, 1] * [B, K, 5]
+        return nutrients * mask_valid.unsqueeze(-1)                    # padding -> exactly 0
+
 
 def build_model(cfg, pretrained):
-    """Picks the network that belongs to cfg["model"] (b1, b2 -> NutritionNet, m1 -> MaskPoolingNet)."""
+    """Picks the network that belongs to cfg["model"]
+    (b1, b2 -> NutritionNet, m1 -> MaskPoolingNet, m2 -> GramNet)."""
     if cfg["model"] == "m1":
         return MaskPoolingNet(output_stride=cfg["output_stride"], pretrained=pretrained,
                               use_global=cfg.get("use_global", True))
+    if cfg["model"] == "m2":
+        table, _ = build_nutrient_table(ROOT / cfg["data_root"], ROOT / "splits", ROOT / "configs")
+        return GramNet(table, output_stride=cfg["output_stride"], pretrained=pretrained,
+                       use_global=cfg.get("use_global", True))
     return NutritionNet(output_stride=cfg["output_stride"], pretrained=pretrained)
 
 
@@ -90,3 +129,13 @@ if __name__ == "__main__":
     print("gradient reached the last layer:", grad is not None and grad.abs().sum().item() > 0)
     grad_bb = model.backbone.body[0].weight.grad
     print("gradient reached the first conv:", grad_bb is not None and grad_bb.abs().sum().item() > 0)
+
+    # 3. M2 (GramNet) with a dummy table of ones: every nutrient of a mask then equals its grams
+    gram_net = GramNet(torch.ones(40, 5), output_stride=32, pretrained=False)
+    masks = torch.zeros(1, 2, 480, 480, dtype=torch.bool)
+    masks[0, 0, 100:200, 100:200] = True
+    out = gram_net(torch.randn(1, 3, 384, 384), masks, torch.tensor([[30, 0]]), torch.tensor([[True, False]]))
+    print("M2 output:", tuple(out.shape))                                          # expect (1, 2, 5)
+    print("padding slot is exactly 0:", bool((out[0, 1] == 0).all()))               # expect True
+    print("5 values of mask 0 are equal (table of ones):", bool(torch.allclose(out[0, 0], out[0, 0, 0].expand(5))))   # expect True
+    print("grams of mask 0 > 0:", bool(out[0, 0, 0] > 0))                           # expect True

@@ -36,7 +36,7 @@ def predict_dish(model_name, model, batch):
         pred_ingr = model.forward_crops(batch["crops"], batch["mask_valid"])    # [B, K_max, 5]
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)               # padding -> 0
         return pred_ingr.sum(dim=1)     # dish = sum over ALL masks (also those without own GT, as Hand et al.)
-    if model_name == "m1":
+    if model_name == "m1" or model_name == "m2":
         pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"])
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)
         return pred_ingr.sum(dim=1)     # same dish sum as B2
