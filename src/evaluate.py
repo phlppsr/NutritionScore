@@ -37,7 +37,8 @@ def predict_dish(model_name, model, batch):
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)               # padding -> 0
         return pred_ingr.sum(dim=1)     # dish = sum over ALL masks (also those without own GT, as Hand et al.)
     if model_name == "m1" or model_name == "m2":
-        pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"])
+        pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"],
+                          area_frac=batch["area_frac"])
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)
         return pred_ingr.sum(dim=1)     # same dish sum as B2
 
@@ -58,6 +59,7 @@ def predict_all(model, loader, cfg, device, use_amp):
             batch["mask_valid"] = batch["mask_valid"].to(device)
             batch["masks"] = batch["masks"].to(device)
             batch["mask_class"] = batch["mask_class"].to(device)
+            batch["area_frac"] = batch["area_frac"].to(device)
             if "crops" in batch:
                 batch["crops"] = batch["crops"].to(device)
 

@@ -149,6 +149,7 @@ class NutritionDataset(Dataset):
         y_ingr       [K, 5]         float32
         y_cls        [C, 5]         float32
         cls_has_gt   [C]            bool
+        area_frac    [K]            float32  (mask pixels / pixels of the image the masks live in)
         y_dish       [5]            float32
         dish_id      str
         crops        [K, 3, 384, 384] float32   only with with_crops=True (B2) """
@@ -168,6 +169,10 @@ class NutritionDataset(Dataset):
         single_masks = torch.from_numpy(single_masks)
         y_dish = torch.from_numpy(y_dish.copy())
 
+        # share of the image covered by every mask (flips do not change it)
+        mask_pixels = single_masks.sum(dim=(1, 2)).float()
+        area_frac = mask_pixels / (single_masks.shape[1] * single_masks.shape[2])
+
         # "hand" has its augmentation already inside _load_image
         if self.augment and self.preproc == "crop":
             image, single_masks = self._augment(image, single_masks)
@@ -185,6 +190,7 @@ class NutritionDataset(Dataset):
             "y_cls": torch.from_numpy(targets["y_cls"]),
             "cls_has_gt": torch.from_numpy(targets["cls_has_gt"]),
             "y_dish": y_dish,
+            "area_frac": area_frac,
             "dish_id": dish_id,
         }
         if self.with_crops:
@@ -205,6 +211,7 @@ def collate_fn(batch):
     y_ingr       [B, K_max, 5]           float32   (padding = 0)
     y_cls        [B, C_max, 5]           float32   (padding = 0)
     cls_has_gt   [B, C_max]              bool      (padding = False)
+    area_frac    [B, K_max]              float32   (padding = 0)
     y_dish       [B, 5]                  float32
     dish_id      list of B strings
     crops        [B, K_max, 3, 384, 384] float32   only if the items have crops (B2), padding = 0
@@ -248,6 +255,7 @@ def collate_fn(batch):
     y_ingr = torch.zeros(batch_size, k_max, num_targets, dtype=torch.float32)
     y_cls = torch.zeros(batch_size, c_max, num_targets, dtype=torch.float32)
     cls_has_gt = torch.zeros(batch_size, c_max, dtype=torch.bool)
+    area_frac = torch.zeros(batch_size, k_max, dtype=torch.float32)
 
     # copy the real entries of every dish into the first k (masks) / c (slots) positions
     for i, item in enumerate(batch):
@@ -260,6 +268,7 @@ def collate_fn(batch):
         ingr_has_gt[i, :k] = item["ingr_has_gt"]
         cls_index[i, :k] = item["cls_index"]
         y_ingr[i, :k] = item["y_ingr"]
+        area_frac[i, :k] = item["area_frac"]
 
         y_cls[i, :c] = item["y_cls"]
         cls_has_gt[i, :c] = item["cls_has_gt"]
@@ -284,6 +293,7 @@ def collate_fn(batch):
         "y_cls": y_cls,
         "cls_has_gt": cls_has_gt,
         "y_dish": y_dish,
+        "area_frac": area_frac,
         "dish_id": dish_ids,
     }
     if crops is not None:

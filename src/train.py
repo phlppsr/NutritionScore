@@ -85,7 +85,8 @@ def predict(model_name, model, batch):
     if model_name == "b2":
         return model.forward_crops(batch["crops"], batch["mask_valid"])
     if model_name == "m1" or model_name == "m2":
-        return model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"])
+        return model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"],
+                     area_frac=batch["area_frac"])
 
 
 def compute_loss(cfg, pred, batch):

@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from src.models.backbone import Backbone
 from src.models.heads import BaselineHead, MaskPoolingHead
 from src.data.nutrient_table import build_nutrient_table
+from src.data.geometry import area_stats, log_area
 
 ROOT = Path(__file__).resolve().parents[2]   # models -> src -> repo root
 
@@ -50,9 +51,9 @@ class MaskPoolingNet(nn.Module):
         self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
         self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global)
 
-    def forward(self, image, masks, mask_class, mask_valid):
+    def forward(self, image, masks, mask_class, mask_valid, area_frac=None):
         """image [B, 3, 384, 384], masks [B, K, 480, 480] bool, mask_class [B, K], mask_valid [B, K]
-        -> [B, K, 5] (one prediction per mask, padding slots = 0)"""
+        -> [B, K, 5] (one prediction per mask, padding slots = 0). area_frac is not used by M1."""
         feats = self.backbone(image)                 # [B, 2048, 24, 24] (stride 16)
         return self.head(feats, masks, mask_class, mask_valid)
 
@@ -62,18 +63,31 @@ class GramNet(nn.Module):
         nutrients_k = grams_k * table[class_k]       -> [B, K, 5], column 0 = grams (table column 0 is 1)
     The dish value is the sum over the masks (done outside, like B2 and M1)."""
 
-    def __init__(self, table, output_stride=16, pretrained=True, use_global=True):
+    def __init__(self, table, output_stride=16, pretrained=True, use_global=True, area_stats=None):
         super().__init__()
         self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
+
+        self.use_area = area_stats is not None
+        extra_dim = 0
+        if self.use_area:
+            extra_dim = 1
+            self.register_buffer("area_mean", torch.tensor(float(area_stats[0])))
+            self.register_buffer("area_std", torch.tensor(float(area_stats[1])))
+
         self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global,
-                                    num_outputs=1)
+                                    num_outputs=1, extra_dim=extra_dim)
         # fixed, not trained, but saved in best.pt together with the weights
         self.register_buffer("table", torch.as_tensor(table, dtype=torch.float32))   # [40, 5]
 
-    def forward(self, image, masks, mask_class, mask_valid):
+    def forward(self, image, masks, mask_class, mask_valid, area_frac=None):
         """-> [B, K, 5] nutrients per mask (padding slots = 0)"""
         feats = self.backbone(image)                                   # [B, 2048, 24, 24]
-        raw = self.head(feats, masks, mask_class, mask_valid)          # [B, K, 1]
+
+        extra = None
+        if self.use_area:
+            z = (log_area(area_frac.float()) - self.area_mean) / self.area_std
+            extra = z.unsqueeze(-1)                                    # [B, K, 1]
+        raw = self.head(feats, masks, mask_class, mask_valid, extra)   # [B, K, 1]
 
         log_grams = F.softplus(raw.float()).clamp(max=MAX_LOG_GRAMS)   # log(1 + grams) >= 0
         grams = torch.expm1(log_grams)                                 # [B, K, 1]
@@ -84,14 +98,18 @@ class GramNet(nn.Module):
 
 def build_model(cfg, pretrained):
     """Picks the network that belongs to cfg["model"]
-    (b1, b2 -> NutritionNet, m1 -> MaskPoolingNet, m2 -> GramNet)."""
+    (b1, b2 -> NutritionNet, m1 -> MaskPoolingNet, m2 -> GramNet; use_area: true makes it M3)."""
     if cfg["model"] == "m1":
         return MaskPoolingNet(output_stride=cfg["output_stride"], pretrained=pretrained,
                               use_global=cfg.get("use_global", True))
     if cfg["model"] == "m2":
-        table, _ = build_nutrient_table(ROOT / cfg["data_root"], ROOT / "splits", ROOT / "configs")
+        data_root = ROOT / cfg["data_root"]
+        table, _ = build_nutrient_table(data_root, ROOT / "splits", ROOT / "configs")
+        stats = None
+        if cfg.get("use_area", False):
+            stats = area_stats(data_root, ROOT / "splits")
         return GramNet(table, output_stride=cfg["output_stride"], pretrained=pretrained,
-                       use_global=cfg.get("use_global", True))
+                       use_global=cfg.get("use_global", True), area_stats=stats)
     return NutritionNet(output_stride=cfg["output_stride"], pretrained=pretrained)
 
 
@@ -139,3 +157,14 @@ if __name__ == "__main__":
     print("padding slot is exactly 0:", bool((out[0, 1] == 0).all()))               # expect True
     print("5 values of mask 0 are equal (table of ones):", bool(torch.allclose(out[0, 0], out[0, 0, 0].expand(5))))   # expect True
     print("grams of mask 0 > 0:", bool(out[0, 0, 0] > 0))                           # expect True
+
+    # 4. M3: GramNet with the area feature (the MLP gets one more input number)
+    net_m2 = GramNet(torch.ones(40, 5), output_stride=32, pretrained=False)
+    net_m3 = GramNet(torch.ones(40, 5), output_stride=32, pretrained=False, area_stats=(-3.0, 1.0))
+    print("MLP input size M2 / M3:", net_m2.head.fc1.in_features, net_m3.head.fc1.in_features)   # expect 4128 / 4129
+    masks = torch.zeros(1, 2, 480, 480, dtype=torch.bool)
+    masks[0, 0, 100:200, 100:200] = True
+    area = torch.tensor([[0.043, 0.0]])
+    out = net_m3(torch.randn(1, 3, 384, 384), masks, torch.tensor([[30, 0]]), torch.tensor([[True, False]]), area_frac=area)
+    print("M3 output:", tuple(out.shape))                                          # expect (1, 2, 5)
+    print("padding slot is exactly 0:", bool((out[0, 1] == 0).all()))               # expect True

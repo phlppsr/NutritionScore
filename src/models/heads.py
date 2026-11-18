@@ -96,7 +96,7 @@ class MaskPoolingHead(nn.Module):
     use_global=False drops g (ablation M1-ng)."""
 
     def __init__(self, in_channels=2048, num_classes=40, emb_dim=32, dropout=0.2, use_global=True,
-                 num_outputs=5):
+                 num_outputs=5, extra_dim=0):
         super().__init__()
         self.use_global = use_global
         self.se = SEBlock(in_channels)
@@ -105,14 +105,15 @@ class MaskPoolingHead(nn.Module):
         in_dim = in_channels + emb_dim
         if use_global:
             in_dim = in_dim + in_channels
+        in_dim = in_dim + extra_dim                  # extra scalar features per mask (M3: area)
 
         self.fc1 = nn.Linear(in_dim, 1024)
         self.fc2 = nn.Linear(1024, 256)
         self.fc3 = nn.Linear(256, num_outputs)
         self.dropout = nn.Dropout(dropout)
 
-    def forward(self, feats, masks, mask_class, mask_valid):
-        """feats [B, 2048, H, W], masks [B, K, 480, 480] bool, mask_class [B, K], mask_valid [B, K]
+    def forward(self, feats, masks, mask_class, mask_valid, extra=None):
+        """feats [B, 2048, H, W], extra [B, K, extra_dim] or None, masks [B, K, 480, 480] bool, mask_class [B, K], mask_valid [B, K]
         -> [B, K, 5] (padding slots = 0)"""
         k = masks.shape[1]
         feats = self.se(feats)                                        # [B, 2048, H, W]
@@ -126,6 +127,8 @@ class MaskPoolingHead(nn.Module):
             parts.append(g.to(parts[0].dtype))
 
         parts.append(self.embedding(mask_class).to(parts[0].dtype))   # [B, K, 32]
+        if extra is not None:
+            parts.append(extra.to(parts[0].dtype))                    # [B, K, extra_dim]
 
         x = torch.cat(parts, dim=2)                                   # [B, K, 4128]
         x = self.dropout(torch.relu(self.fc1(x)))                     # [B, K, 1024]
