@@ -1,0 +1,28 @@
+# M4-GT: like M4, but the heights come from the real RealSense depth (upper bound, analysis only).
+exp_id: m4gt
+model: m2
+seed: 42
+
+data_root: data
+image_size: 384
+preproc: crop             # hand = Hand et al. (B1, B2) | crop = left 25 % cut + even resize (B1-s, M1-M4)
+output_stride: 16         # 24 x 24 feature map (dilated layer4); 32 -> 12 x 12
+use_global: true          # false = without the global vector
+use_area: true            # M3: area feature per mask
+use_residual: true        # M3-R: residual head
+height_source: rs         # heights from features/heights_rs.csv (src/data/heights.py)
+pretrained: true
+
+w_gram: 1.0               # weight of the gram loss [assumption, not tuned]
+w_dish: 1.0               # dish loss on detach(sum over masks) + residual: trains only the residual head [assumption]
+
+epochs: 200
+batch_size: 8
+lr: 0.0001
+lr_decay: 0.985
+patience: null
+amp: true
+num_workers: 0
+
+overfit_n: null
+max_batches: null

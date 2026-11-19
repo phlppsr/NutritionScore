@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from src.models.backbone import Backbone
 from src.models.heads import BaselineHead, MaskPoolingHead, ResidualHead
 from src.data.nutrient_table import build_nutrient_table
-from src.data.geometry import area_stats, log_area
+from src.data.geometry import area_stats, log_area, height_stats, log_height
 
 ROOT = Path(__file__).resolve().parents[2]   # models -> src -> repo root
 
@@ -51,9 +51,9 @@ class MaskPoolingNet(nn.Module):
         self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
         self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global)
 
-    def forward(self, image, masks, mask_class, mask_valid, area_frac=None):
+    def forward(self, image, masks, mask_class, mask_valid, area_frac=None, height=None):
         """image [B, 3, 384, 384], masks [B, K, 480, 480] bool, mask_class [B, K], mask_valid [B, K]
-        -> [B, K, 5] (one prediction per mask, padding slots = 0). area_frac is not used by M1."""
+        -> [B, K, 5] (one prediction per mask, padding slots = 0). area_frac and height are not used by M1."""
         feats = self.backbone(image)                 # [B, 2048, 24, 24] (stride 16)
         return self.head(feats, masks, mask_class, mask_valid)
 
@@ -64,7 +64,7 @@ class GramNet(nn.Module):
     The dish value is the sum over the masks (done outside, like B2 and M1)."""
 
     def __init__(self, table, output_stride=16, pretrained=True, use_global=True, area_stats=None,
-                 use_residual=False):
+                 use_residual=False, height_stats=None):
         super().__init__()
         self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
 
@@ -79,20 +79,31 @@ class GramNet(nn.Module):
             self.register_buffer("area_mean", torch.tensor(float(area_stats[0])))
             self.register_buffer("area_std", torch.tensor(float(area_stats[1])))
 
+        # M4 / M4-GT: 2 height features per mask (h_mean, h_p90), log + standardized with train statistics
+        self.use_height = height_stats is not None
+        if self.use_height:
+            extra_dim = extra_dim + 2
+            self.register_buffer("height_mean", torch.tensor(height_stats[0], dtype=torch.float32))   # [2]
+            self.register_buffer("height_std", torch.tensor(height_stats[1], dtype=torch.float32))    # [2]
+
         self.head = MaskPoolingHead(in_channels=self.backbone.out_channels, use_global=use_global,
                                     num_outputs=1, extra_dim=extra_dim)
         # fixed, not trained, but saved in best.pt together with the weights
         self.register_buffer("table", torch.as_tensor(table, dtype=torch.float32))   # [40, 5]
 
-    def forward(self, image, masks, mask_class, mask_valid, area_frac=None):
-        """-> [B, K, 5] nutrients per mask (padding slots = 0).
+    def forward(self, image, masks, mask_class, mask_valid, area_frac=None, height=None):
+        """height [B, K, 2] (raw h_mean, h_p90) only for M4. -> [B, K, 5] nutrients per mask (padding slots = 0).
         With use_residual: -> ([B, K, 5], residual [B, 5]); dish = sum over the masks + residual."""
         feats = self.backbone(image)                                   # [B, 2048, 24, 24]
 
-        extra = None
+        extras = []                                                    # extra numbers per mask for the MLP
         if self.use_area:
             z = (log_area(area_frac.float()) - self.area_mean) / self.area_std
-            extra = z.unsqueeze(-1)                                    # [B, K, 1]
+            extras.append(z.unsqueeze(-1))                             # [B, K, 1]
+        if self.use_height:
+            z = (log_height(height.float()) - self.height_mean) / self.height_std   # [B, K, 2], per column
+            extras.append(z)
+        extra = torch.cat(extras, dim=-1) if extras else None          # [B, K, 1 + 2] for M4
         raw = self.head(feats, masks, mask_class, mask_valid, extra)   # [B, K, 1]
 
         log_grams = F.softplus(raw.float()).clamp(max=MAX_LOG_GRAMS)   # log(1 + grams) >= 0
@@ -117,9 +128,12 @@ def build_model(cfg, pretrained):
         stats = None
         if cfg.get("use_area", False):
             stats = area_stats(data_root, ROOT / "splits")
+        h_stats = None
+        if cfg.get("height_source") is not None:                       # "da2" -> M4, "rs" -> M4-GT
+            h_stats = height_stats(cfg["height_source"], ROOT / "splits")
         return GramNet(table, output_stride=cfg["output_stride"], pretrained=pretrained,
                        use_global=cfg.get("use_global", True), area_stats=stats,
-                       use_residual=cfg.get("use_residual", False))
+                       use_residual=cfg.get("use_residual", False), height_stats=h_stats)
     return NutritionNet(output_stride=cfg["output_stride"], pretrained=pretrained)
 
 
@@ -189,3 +203,13 @@ if __name__ == "__main__":
     residual_dish_loss(nutrients, residual, fake).backward()
     print("dish loss reaches residual head:", net_r.residual_head.fc2.weight.grad is not None)    # expect True
     print("dish loss reaches mask head    :", net_r.head.fc3.weight.grad is not None)             # expect False
+
+    # 6. M4: area + 2 height features -> MLP input 4128 + 3, output like M3-R
+    net_m4 = GramNet(torch.ones(40, 5), output_stride=32, pretrained=False, area_stats=(-3.0, 1.0),
+                     use_residual=True, height_stats=([-2.7, -2.4], [1.2, 1.1]))
+    print("MLP input size M4:", net_m4.head.fc1.in_features)                       # expect 4131
+    height = torch.tensor([[[0.07, 0.11], [0.0, 0.0]]])                            # mask 0 real, mask 1 padding
+    nutrients, residual = net_m4(torch.randn(1, 3, 384, 384), masks, torch.tensor([[30, 0]]), mask_valid,
+                                 area_frac=area, height=height)
+    print("M4 output:", tuple(nutrients.shape), tuple(residual.shape))            # expect (1, 2, 5) (1, 5)
+    print("padding slot is exactly 0:", bool((nutrients[0, 1] == 0).all()))        # expect True

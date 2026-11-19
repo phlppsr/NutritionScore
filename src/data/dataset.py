@@ -11,6 +11,7 @@ import torchvision.transforms as T
 import torchvision.transforms.functional as F
 
 from src.data.crop import crop_left_strip
+from src.data.geometry import load_heights
 from src.data.nutrition5k import load_split_ids, load_dish_targets
 from src.data.masks import (
     load_ingredient_table,
@@ -44,7 +45,7 @@ class NutritionDataset(Dataset):
     """
 
     def __init__(self, data_root, split_dir, split_name, vocab_dir, image_size=384, augment=False,
-                 preproc="crop", with_crops=False):
+                 preproc="crop", with_crops=False, height_source=None):
         """Loads everything that is needed once (cheap), but no images yet."""
         self.data_root = Path(data_root)
         self.image_size = image_size
@@ -66,6 +67,11 @@ class NutritionDataset(Dataset):
         self.ingredient_table = load_ingredient_table(data_root)
         self.vocab = load_class_vocab(vocab_dir)
         self.dish_targets = load_dish_targets(data_root)
+
+        # M4 / M4-GT: precomputed heights per mask ("da2" or "rs"), None = no heights (all other models)
+        self.heights = None
+        if height_source is not None:
+            self.heights = load_heights(height_source)
 
 
     def __len__(self):
@@ -149,6 +155,7 @@ class NutritionDataset(Dataset):
         y_ingr       [K, 5]         float32
         y_cls        [C, 5]         float32
         cls_has_gt   [C]            bool
+        height       [K, 2]         float32  only with height_source (h_mean, h_p90 per mask, raw)
         area_frac    [K]            float32  (mask pixels / pixels of the image the masks live in)
         y_dish       [5]            float32
         dish_id      str
@@ -195,6 +202,9 @@ class NutritionDataset(Dataset):
         }
         if self.with_crops:
             item["crops"] = self._make_crops(dish_id, full_masks)
+        if self.heights is not None:
+            rows = [self.heights[(dish_id, value)] for value in label_values]   # K arrays [2], mask order
+            item["height"] = torch.from_numpy(np.stack(rows))                    # [K, 2]
         return item
 
 
@@ -212,6 +222,7 @@ def collate_fn(batch):
     y_cls        [B, C_max, 5]           float32   (padding = 0)
     cls_has_gt   [B, C_max]              bool      (padding = False)
     area_frac    [B, K_max]              float32   (padding = 0)
+    height       [B, K_max, 2]           float32   only if the items have heights (M4), padding = 0
     y_dish       [B, 5]                  float32
     dish_id      list of B strings
     crops        [B, K_max, 3, 384, 384] float32   only if the items have crops (B2), padding = 0
@@ -282,6 +293,14 @@ def collate_fn(batch):
             k = item["crops"].shape[0]
             crops[i, :k] = item["crops"]
 
+    # M4: the heights, padded to K_max like area_frac (same pattern as the crops above)
+    height = None
+    if "height" in batch[0]:
+        height = torch.zeros(batch_size, k_max, 2, dtype=torch.float32)
+        for i, item in enumerate(batch):
+            k = item["height"].shape[0]
+            height[i, :k] = item["height"]
+
     result = {
         "image": images,
         "masks": masks,
@@ -298,6 +317,8 @@ def collate_fn(batch):
     }
     if crops is not None:
         result["crops"] = crops
+    if height is not None:
+        result["height"] = height
     return result
 
 

@@ -12,7 +12,6 @@ from PIL import Image
 
 TARGET_COLUMNS = ["mass", "calories", "fat", "carb", "protein"]
 
-# --- Zutaten-Tabelle -------------------------------------------------------
 
 def load_ingredient_table(data_root: Path) -> pd.DataFrame:
     """reads hand_annotations/data/ingredient_nutrition.csv (one row per mask).
@@ -90,7 +89,6 @@ def load_class_vocab(path: Path) -> dict[str, int]:
     return vocab_back
 
 
-# --- Masken ----------------------------------------------------------------
 
 def load_mask(data_root: Path, dish_id: str) -> np.ndarray:
     """loads the mask of one meal"""
@@ -121,7 +119,6 @@ def split_mask(mask: np.ndarray, label_values: list[int]) -> np.ndarray:
     return np.stack(single_masks, axis=0)
 
 
-# --- Ground Truth ----------------------------------------------------------
 
 def build_dish_targets(rows: pd.DataFrame, vocab: dict[str, int]) -> dict:
     """Builds the ground truth of one dish from its rows (sorted by label_value)."""

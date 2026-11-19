@@ -38,7 +38,7 @@ def predict_dish(model_name, model, batch):
         return pred_ingr.sum(dim=1)     # dish = sum over ALL masks (also those without own GT, as Hand et al.)
     if model_name == "m1" or model_name == "m2":
         pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"],
-                          area_frac=batch["area_frac"])
+                          area_frac=batch["area_frac"], height=batch.get("height"))
         residual = 0
         if isinstance(pred_ingr, tuple):                # M3-R: + residual head (the part the masks do not show)
             pred_ingr, residual = pred_ingr
@@ -63,6 +63,8 @@ def predict_all(model, loader, cfg, device, use_amp):
             batch["masks"] = batch["masks"].to(device)
             batch["mask_class"] = batch["mask_class"].to(device)
             batch["area_frac"] = batch["area_frac"].to(device)
+            if "height" in batch:
+                batch["height"] = batch["height"].to(device)
             if "crops" in batch:
                 batch["crops"] = batch["crops"].to(device)
 
@@ -126,7 +128,8 @@ def main():
     # data: no augmentation, the order does not matter
     dataset = NutritionDataset(ROOT / cfg["data_root"], ROOT / "splits", args.split,
                                ROOT / "configs", image_size=cfg["image_size"], augment=False,
-                               preproc=cfg["preproc"], with_crops=cfg["model"] == "b2")
+                               preproc=cfg["preproc"], with_crops=cfg["model"] == "b2",
+                               height_source=cfg.get("height_source"))
     loader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=False,
                         num_workers=cfg["num_workers"], collate_fn=collate_fn)
 
