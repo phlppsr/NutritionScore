@@ -20,7 +20,7 @@ import yaml
 from torch.utils.data import DataLoader
 
 from src.data.dataset import NutritionDataset, collate_fn
-from src.losses import dish_loss, ingredient_loss, m2_loss
+from src.losses import dish_loss, ingredient_loss, m2_loss, m3r_loss
 from src.models.nutrition_net import build_model
 
 ROOT = Path(__file__).resolve().parents[1] 
@@ -97,6 +97,8 @@ def compute_loss(cfg, pred, batch):
     if model_name == "b2" or model_name == "m1":
         return ingredient_loss(pred, batch)
     if model_name == "m2":
+        if isinstance(pred, tuple):          # with residual head: (pred_ingr, residual)
+            return m3r_loss(pred, batch, w_gram=cfg.get("w_gram", 1.0), w_dish=cfg.get("w_dish", 1.0))
         return m2_loss(pred, batch, w_gram=cfg.get("w_gram", 1.0), w_dish=cfg.get("w_dish", 1.0))
 
 
@@ -121,7 +123,11 @@ def run_epoch(model, loader, cfg, device, optimizer=None, scaler=None, use_amp=F
         with torch.set_grad_enabled(training):
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 pred = predict(cfg["model"], model, batch)
-            loss = compute_loss(cfg, pred.float(), batch) 
+            if isinstance(pred, tuple):
+                pred = tuple(p.float() for p in pred)
+            else:
+                pred = pred.float()
+            loss = compute_loss(cfg, pred, batch)
 
         if training:
             optimizer.zero_grad()

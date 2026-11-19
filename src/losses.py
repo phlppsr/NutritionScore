@@ -81,6 +81,19 @@ def m2_loss(pred_ingr, batch, w_gram=1.0, w_dish=1.0):
     return w_gram * gram_loss(pred_ingr, batch) + w_dish * dish_sum_loss(pred_ingr, batch)
 
 
+def residual_dish_loss(pred_ingr, residual, batch):
+    """M3-R: dish value = sum over the masks (DETACHED) + residual [B, 5], normalized MAE against y_dish.
+    detach(): this loss does not change the per-mask grams (that inflated them in M2); it only trains the residual head."""
+    visible = (pred_ingr * batch["mask_valid"].unsqueeze(-1)).sum(dim=1).detach()   # [B, 5]
+    return dish_loss(visible + residual, batch["y_dish"])
+
+
+def m3r_loss(pred, batch, w_gram=1.0, w_dish=1.0):
+    """pred = (pred_ingr [B, K, 5], residual [B, 5]). Total = w_gram * gram_loss + w_dish * residual_dish_loss."""
+    pred_ingr, residual = pred
+    return w_gram * gram_loss(pred_ingr, batch) + w_dish * residual_dish_loss(pred_ingr, residual, batch)
+
+
 if __name__ == "__main__":
     # run from the repo root:  python -m src.losses
     from pathlib import Path

@@ -137,6 +137,27 @@ class MaskPoolingHead(nn.Module):
         return out * mask_valid.unsqueeze(-1)                         # padding -> exactly 0
 
 
+class ResidualHead(nn.Module):
+    """Predicts the part of the dish that the masks do not show (sauce, oil, hidden food) as 5 dish values.
+    Input: global vector g = mean of the feature map [B, 2048]. MLP 2048 -> 256 -> 5.
+    Output like the grams of GramNet: expm1(softplus(raw)), so it is >= 0 and starts close to 0."""
+
+    def __init__(self, in_channels=2048, dropout=0.2, num_outputs=5, max_log=8.0):
+        super().__init__()
+        self.max_log = max_log
+        self.fc1 = nn.Linear(in_channels, 256)
+        self.fc2 = nn.Linear(256, num_outputs)
+        self.dropout = nn.Dropout(dropout)
+        nn.init.constant_(self.fc2.bias, -3.0)       # softplus(-3) = 0.05 -> residual starts near 0
+
+    def forward(self, feats):
+        """feats [B, 2048, H, W] -> [B, 5] (>= 0)"""
+        g = feats.mean(dim=(2, 3))                                    # [B, 2048]
+        x = self.dropout(torch.relu(self.fc1(g)))                     # [B, 256]
+        raw = self.fc2(x).float()                                     # [B, 5]
+        return torch.expm1(F.softplus(raw).clamp(max=self.max_log))
+
+
 if __name__ == "__main__":
     # run from the repo root:  python -m src.models.heads
     feats = torch.randn(2, 2048, 12, 12)

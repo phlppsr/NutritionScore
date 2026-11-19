@@ -7,7 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.models.backbone import Backbone
-from src.models.heads import BaselineHead, MaskPoolingHead
+from src.models.heads import BaselineHead, MaskPoolingHead, ResidualHead
 from src.data.nutrient_table import build_nutrient_table
 from src.data.geometry import area_stats, log_area
 
@@ -63,9 +63,14 @@ class GramNet(nn.Module):
         nutrients_k = grams_k * table[class_k]       -> [B, K, 5], column 0 = grams (table column 0 is 1)
     The dish value is the sum over the masks (done outside, like B2 and M1)."""
 
-    def __init__(self, table, output_stride=16, pretrained=True, use_global=True, area_stats=None):
+    def __init__(self, table, output_stride=16, pretrained=True, use_global=True, area_stats=None,
+                 use_residual=False):
         super().__init__()
         self.backbone = Backbone(output_stride=output_stride, pretrained=pretrained)
+
+        self.use_residual = use_residual
+        if use_residual:
+            self.residual_head = ResidualHead(in_channels=self.backbone.out_channels)
 
         self.use_area = area_stats is not None
         extra_dim = 0
@@ -80,7 +85,8 @@ class GramNet(nn.Module):
         self.register_buffer("table", torch.as_tensor(table, dtype=torch.float32))   # [40, 5]
 
     def forward(self, image, masks, mask_class, mask_valid, area_frac=None):
-        """-> [B, K, 5] nutrients per mask (padding slots = 0)"""
+        """-> [B, K, 5] nutrients per mask (padding slots = 0).
+        With use_residual: -> ([B, K, 5], residual [B, 5]); dish = sum over the masks + residual."""
         feats = self.backbone(image)                                   # [B, 2048, 24, 24]
 
         extra = None
@@ -93,7 +99,10 @@ class GramNet(nn.Module):
         grams = torch.expm1(log_grams)                                 # [B, K, 1]
 
         nutrients = grams * self.table[mask_class]                     # [B, K, 1] * [B, K, 5]
-        return nutrients * mask_valid.unsqueeze(-1)                    # padding -> exactly 0
+        nutrients = nutrients * mask_valid.unsqueeze(-1)               # padding -> exactly 0
+        if self.use_residual:
+            return nutrients, self.residual_head(feats)                # residual [B, 5]
+        return nutrients
 
 
 def build_model(cfg, pretrained):
@@ -109,7 +118,8 @@ def build_model(cfg, pretrained):
         if cfg.get("use_area", False):
             stats = area_stats(data_root, ROOT / "splits")
         return GramNet(table, output_stride=cfg["output_stride"], pretrained=pretrained,
-                       use_global=cfg.get("use_global", True), area_stats=stats)
+                       use_global=cfg.get("use_global", True), area_stats=stats,
+                       use_residual=cfg.get("use_residual", False))
     return NutritionNet(output_stride=cfg["output_stride"], pretrained=pretrained)
 
 
@@ -168,3 +178,14 @@ if __name__ == "__main__":
     out = net_m3(torch.randn(1, 3, 384, 384), masks, torch.tensor([[30, 0]]), torch.tensor([[True, False]]), area_frac=area)
     print("M3 output:", tuple(out.shape))                                          # expect (1, 2, 5)
     print("padding slot is exactly 0:", bool((out[0, 1] == 0).all()))               # expect True
+
+    # 5. residual head: output is a tuple, residual >= 0, dish loss reaches ONLY the residual head
+    from src.losses import residual_dish_loss
+    net_r = GramNet(torch.ones(40, 5), output_stride=32, pretrained=False, area_stats=(-3.0, 1.0), use_residual=True)
+    mask_valid = torch.tensor([[True, False]])
+    nutrients, residual = net_r(torch.randn(1, 3, 384, 384), masks, torch.tensor([[30, 0]]), mask_valid, area_frac=area)
+    print("residual shape:", tuple(residual.shape), "| all >= 0:", bool((residual >= 0).all()))   # expect (1, 5) | True
+    fake = {"mask_valid": mask_valid, "y_dish": torch.full((1, 5), 100.0)}
+    residual_dish_loss(nutrients, residual, fake).backward()
+    print("dish loss reaches residual head:", net_r.residual_head.fc2.weight.grad is not None)    # expect True
+    print("dish loss reaches mask head    :", net_r.head.fc3.weight.grad is not None)             # expect False

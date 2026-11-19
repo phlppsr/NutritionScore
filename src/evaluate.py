@@ -39,8 +39,11 @@ def predict_dish(model_name, model, batch):
     if model_name == "m1" or model_name == "m2":
         pred_ingr = model(batch["image"], batch["masks"], batch["mask_class"], batch["mask_valid"],
                           area_frac=batch["area_frac"])
+        residual = 0
+        if isinstance(pred_ingr, tuple):                # M3-R: + residual head (the part the masks do not show)
+            pred_ingr, residual = pred_ingr
         pred_ingr = pred_ingr * batch["mask_valid"].unsqueeze(-1)
-        return pred_ingr.sum(dim=1)     # same dish sum as B2
+        return pred_ingr.sum(dim=1) + residual          # same dish sum as B2
 
 
 def predict_all(model, loader, cfg, device, use_amp):
