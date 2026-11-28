@@ -45,13 +45,16 @@ class NutritionDataset(Dataset):
     """
 
     def __init__(self, data_root, split_dir, split_name, vocab_dir, image_size=384, augment=False,
-                 preproc="crop", with_crops=False, height_source=None):
+                 preproc="crop", with_crops=False, height_source=None, pred_mask_dir=None):
         """Loads everything that is needed once (cheap), but no images yet."""
         self.data_root = Path(data_root)
         self.image_size = image_size
         self.augment = augment
         self.preproc = preproc
         self.with_crops = with_crops
+        self.pred_mask_dir = Path(pred_mask_dir) if pred_mask_dir is not None else None
+        if self.pred_mask_dir is not None and (height_source is not None or with_crops):
+            raise ValueError("Alternate masks are incompatible with cutouts and hand-mask heights")
 
         # preprocessing "hand" (Hand et al., nutrient_regression.py): geometry only,
         # the conversion to a tensor happens in _load_image
@@ -163,8 +166,19 @@ class NutritionDataset(Dataset):
 
         dish_id = self.ids[index]
         ingredients = get_dish_ingredients(self.ingredient_table, dish_id)
+        num_gt_masks = len(ingredients)
+        if self.pred_mask_dir is None:
+            mask = load_mask(self.data_root, dish_id)
+        else:
+            with Image.open(self.pred_mask_dir / f"{dish_id}.png") as png:
+                mask = np.array(png)
+            labels = set(np.unique(mask)) - {0}
+            if mask.shape != (480, 640) or not labels.issubset(ingredients.label_value):
+                raise ValueError(f"Invalid ingredient label map for {dish_id}")
+            detected = ingredients[ingredients.label_value.isin(labels)]
+            # An invalid slot preserves tensor dimensions for residual-only inference.
+            ingredients = detected if len(detected) else ingredients.iloc[:1]
         label_values = ingredients["label_value"].tolist()
-        mask = load_mask(self.data_root, dish_id)
         single_masks = split_mask(mask, label_values)
         full_masks = single_masks                           # [K, 480, 640], needed for the cutouts
         if self.preproc == "crop":
@@ -200,6 +214,9 @@ class NutritionDataset(Dataset):
             "area_frac": area_frac,
             "dish_id": dish_id,
         }
+        if self.pred_mask_dir is not None:
+            item["num_gt_masks"] = num_gt_masks
+            item["num_pred_masks"] = len(detected)
         if self.with_crops:
             item["crops"] = self._make_crops(dish_id, full_masks)
         if self.heights is not None:
@@ -274,7 +291,7 @@ def collate_fn(batch):
         c = item["y_cls"].shape[0]
 
         masks[i, :k] = item["masks"]
-        mask_valid[i, :k] = True
+        mask_valid[i, :item.get("num_pred_masks", k)] = True
         mask_class[i, :k] = item["mask_class"]
         ingr_has_gt[i, :k] = item["ingr_has_gt"]
         cls_index[i, :k] = item["cls_index"]
@@ -315,6 +332,9 @@ def collate_fn(batch):
         "area_frac": area_frac,
         "dish_id": dish_ids,
     }
+    if "num_gt_masks" in batch[0]:
+        for key in ("num_gt_masks", "num_pred_masks"):
+            result[key] = torch.tensor([item[key] for item in batch])
     if crops is not None:
         result["crops"] = crops
     if height is not None:

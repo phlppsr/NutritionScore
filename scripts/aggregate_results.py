@@ -48,6 +48,9 @@ MODELS = {
     "m3r": "M3-R: M3 + residual head",
     "m4": "M4: M3-R + height (Depth Anything)",
     "m4gt": "M4-GT: M3-R + height (RealSense)",
+    "m1_sam": "M1 with SAM masks",
+    "m3_sam": "M3 with SAM masks",
+    "m3r_sam": "M3-R with SAM masks and known ingredient classes",
 }
 
 # (A, B, what the comparison tests): difference A - B, negative = A is better
@@ -66,6 +69,10 @@ COMPARISONS = [
     ("m3r", "b1", "best model vs. B1"),
     ("m3r", "b1s", "best model vs. B1-s"),
     ("b1s", "b1", "crop vs. Hand preprocessing"),
+    ("m3r_sam", "m3r", "SAM vs. human masks, M3-R"),
+    ("m3r_sam", "b1", "M3-R with SAM vs. whole-image baseline"),
+    ("m3_sam", "m3", "SAM vs. human masks, M3"),
+    ("m1_sam", "m1", "SAM vs. human masks, M1"),
 ]
 
 RUN_PATTERN = re.compile(r"(?:^|/)outputs/(?P<exp>[^/]+)/seed(?P<seed>\d+)/eval_per_dish\.csv$")
@@ -98,7 +105,7 @@ def collect_runs(outputs_dir):
 
     runs = {}
     for key, (_, loader) in found.items():
-        if key[0].endswith(("_overfit", "_timing")):
+        if {"overfit", "timing", "smoke", "gtcheck"}.intersection(key[0].split("_")):
             continue                                  # test runs, not results
         df = loader()
         runs[key] = df.set_index("dish_id").sort_index()

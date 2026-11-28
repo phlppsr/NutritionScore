@@ -6,6 +6,9 @@ outputs/*
 *.pt
 *.pth
 *.npy
+checkpoints/
+features/sam_gtcheck/
+features/sam_smoke/
 
 # Python
 __pycache__/

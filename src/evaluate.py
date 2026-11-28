@@ -11,6 +11,7 @@ The two result files are written into the same folder.
 import argparse
 import csv
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +56,7 @@ def predict_all(model, loader, cfg, device, use_amp):
     all_gt = []
     all_ids = []
     all_num_ingr = []
+    all_num_pred = []
 
     with torch.no_grad():
         for batch in loader:
@@ -74,12 +76,17 @@ def predict_all(model, loader, cfg, device, use_amp):
             all_pred.append(pred.float().cpu().numpy())
             all_gt.append(batch["y_dish"].numpy())
             all_ids.extend(batch["dish_id"])
-            all_num_ingr.append(batch["mask_valid"].sum(dim=1).cpu().numpy())
+            detected = batch["mask_valid"].sum(dim=1).cpu().numpy()
+            if "num_gt_masks" in batch:
+                all_num_ingr.append(batch["num_gt_masks"].numpy())
+                all_num_pred.append(detected)
+            else:
+                all_num_ingr.append(detected)
 
     pred = np.concatenate(all_pred)
     gt = np.concatenate(all_gt)
     num_ingr = np.concatenate(all_num_ingr)
-    return pred, gt, all_ids, num_ingr
+    return pred, gt, all_ids, num_ingr, np.concatenate(all_num_pred) if all_num_pred else None
 
 
 def metrics_by_complexity(pred, gt, num_ingr):
@@ -95,9 +102,11 @@ def metrics_by_complexity(pred, gt, num_ingr):
     return result
 
 
-def write_per_dish_csv(path, dish_ids, num_ingr, pred, gt):
+def write_per_dish_csv(path, dish_ids, num_ingr, pred, gt, num_pred_masks=None):
     """One row per dish: id, number of masks, 5 predictions, 5 ground truth values."""
     header = ["dish_id", "num_ingr"]
+    if num_pred_masks is not None:
+        header.append("num_pred_masks")
     for name in NUTRIENT_NAMES:
         header.append("pred_" + name)
     for name in NUTRIENT_NAMES:
@@ -107,19 +116,27 @@ def write_per_dish_csv(path, dish_ids, num_ingr, pred, gt):
         writer = csv.writer(f)
         writer.writerow(header)
         for i in range(len(dish_ids)):
-            row = [dish_ids[i], int(num_ingr[i])] + pred[i].tolist() + gt[i].tolist()
-            writer.writerow(row)
+            row = [dish_ids[i], int(num_ingr[i])]
+            if num_pred_masks is not None:
+                row.append(int(num_pred_masks[i]))
+            writer.writerow(row + pred[i].tolist() + gt[i].tolist())
 
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate a trained run")
     parser.add_argument("--run", required=True, help="run folder, e.g. outputs/b1/seed42")
     parser.add_argument("--split", default="test", help="test (default) or val")
+    parser.add_argument("--mask-dir", type=Path, help="folder of alternate ingredient label PNGs")
     args = parser.parse_args()
 
     run_dir = ROOT / args.run
     with open(run_dir / "config.yaml") as f:
         cfg = yaml.safe_load(f)
+    out_dir = run_dir
+    if args.mask_dir is not None:
+        if cfg["model"] in ("b1", "b2"):
+            parser.error("--mask-dir requires a mask-pooling model")
+        out_dir = run_dir.parent.with_name(f"{run_dir.parent.name}_{args.mask_dir.resolve().name}") / run_dir.name
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = cfg["amp"] and device.type == "cuda"
@@ -129,7 +146,7 @@ def main():
     dataset = NutritionDataset(ROOT / cfg["data_root"], ROOT / "splits", args.split,
                                ROOT / "configs", image_size=cfg["image_size"], augment=False,
                                preproc=cfg["preproc"], with_crops=cfg["model"] == "b2",
-                               height_source=cfg.get("height_source"))
+                               height_source=cfg.get("height_source"), pred_mask_dir=args.mask_dir)
     loader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=False,
                         num_workers=cfg["num_workers"], collate_fn=collate_fn)
 
@@ -138,7 +155,7 @@ def main():
     model.load_state_dict(torch.load(run_dir / "best.pt", map_location=device))
     model = model.to(device)
 
-    pred, gt, dish_ids, num_ingr = predict_all(model, loader, cfg, device, use_amp)
+    pred, gt, dish_ids, num_ingr, num_pred = predict_all(model, loader, cfg, device, use_amp)
 
     metrics = compute_metrics(pred, gt)
     metrics["split"] = args.split
@@ -150,15 +167,18 @@ def main():
     if args.split != "test":
         suffix = "_" + args.split
 
-    write_per_dish_csv(run_dir / ("eval_per_dish" + suffix + ".csv"), dish_ids, num_ingr, pred, gt)
-    with open(run_dir / ("metrics" + suffix + ".json"), "w") as f:
+    if out_dir != run_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(run_dir / "config.yaml", out_dir / "config.yaml")
+    write_per_dish_csv(out_dir / ("eval_per_dish" + suffix + ".csv"), dish_ids, num_ingr, pred, gt, num_pred)
+    with open(out_dir / ("metrics" + suffix + ".json"), "w") as f:
         json.dump(metrics, f, indent=2)
 
     print(f"{len(dish_ids)} dishes | mean PMAE {metrics['mean_pmae']:.2f} %")
     for name in NUTRIENT_NAMES:
         print(f"  {name:9s} PMAE {metrics['pmae_' + name]:6.2f} %   MAE {metrics['mae_' + name]:7.2f}")
     print("by number of masks:", metrics["by_num_ingr"])
-    print("saved to", run_dir)
+    print("saved to", out_dir)
 
 
 if __name__ == "__main__":
