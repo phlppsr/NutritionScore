@@ -15,6 +15,9 @@
 | M3-R: M3 + residual head | 42,43,44 | 22.11 | 0.82 | 13.56 | 20.33 | 29.57 | 21.52 | 25.56 |
 | M4: M3-R + height (Depth Anything) | 42 | 21.55 |  | 13.55 | 19.25 | 28.52 | 20.50 | 25.94 |
 | M4-GT: M3-R + height (RealSense) | 42 | 21.45 |  | 12.99 | 19.84 | 29.46 | 20.55 | 24.43 |
+| M1 with SAM masks | 42,43,44 | 55.87 | 0.36 | 53.64 | 53.97 | 60.65 | 54.26 | 56.83 |
+| M3 with SAM masks | 42,43,44 | 57.61 | 0.56 | 57.81 | 55.31 | 61.74 | 56.39 | 56.82 |
+| M3-R with SAM masks and known ingredient classes | 42,43,44 | 51.64 | 0.43 | 54.81 | 47.12 | 46.73 | 53.12 | 56.40 |
 
 ## Paired bootstrap (difference A - B in percentage points, negative = A better)
 
@@ -34,6 +37,10 @@
 | m3r | b1 | best model vs. B1 | 42,43,44 | -0.18 | [-3.00; +2.79] | 2/3 | no |
 | m3r | b1s | best model vs. B1-s | 42 | -1.73 | [-4.39; +1.00] | 1/1 | no |
 | b1s | b1 | crop vs. Hand preprocessing | 42 | +1.52 | [-0.06; +3.11] | 0/1 | no |
+| m3r_sam | m3r | SAM vs. human masks, M3-R | 42,43,44 | +29.53 | [+23.54; +35.52] | 0/3 | yes |
+| m3r_sam | b1 | M3-R with SAM vs. whole-image baseline | 42,43,44 | +29.35 | [+24.20; +34.25] | 0/3 | yes |
+| m3_sam | m3 | SAM vs. human masks, M3 | 42,43,44 | +33.90 | [+27.62; +39.92] | 0/3 | yes |
+| m1_sam | m1 | SAM vs. human masks, M1 | 42,43,44 | +28.21 | [+22.58; +33.73] | 0/3 | yes |
 
 ## Mean PMAE by number of masks (seed mean)
 
@@ -50,6 +57,9 @@
 | m3r | 18.6 | 22.2 | 22.7 | 20.0 | 23.7 |
 | m4 | 18.6 | 21.8 | 21.9 | 21.3 | 21.9 |
 | m4gt | 15.4 | 24.4 | 21.9 | 20.0 | 22.5 |
+| m1_sam | 35.9 | 54.1 | 64.8 | 60.0 | 48.8 |
+| m3_sam | 34.5 | 51.5 | 65.6 | 61.5 | 52.8 |
+| m3r_sam | 28.8 | 45.3 | 64.3 | 52.2 | 45.4 |
 
 ## Sum of predictions / sum of ground truth (seed mean, < 1 = underestimation)
 
@@ -66,3 +76,6 @@
 | m3r | 1.004 | 1.055 | 1.075 | 1.027 | 1.071 |
 | m4 | 1.015 | 1.049 | 1.057 | 1.028 | 1.098 |
 | m4gt | 1.001 | 1.040 | 1.061 | 1.013 | 1.079 |
+| m1_sam | 0.494 | 0.493 | 0.450 | 0.485 | 0.526 |
+| m3_sam | 0.434 | 0.465 | 0.423 | 0.456 | 0.517 |
+| m3r_sam | 0.468 | 0.559 | 0.628 | 0.502 | 0.538 |
