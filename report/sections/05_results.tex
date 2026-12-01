@@ -1,0 +1,132 @@
+\section{Results}
+\label{ch:results}
+
+This section reports how well the models estimate the nutrients of the 154 test dishes. We first compare all models, then look at what each step of Section~\ref{ch:method} changes, how the error depends on the number of ingredients (with two qualitative examples), and finally what happens when the human masks are replaced by automatic ones. B1, M1, M3 and M3-R were trained with three seeds and are reported as mean $\pm$ standard deviation over these runs. All other models were trained once, so small differences between them should not be over-interpreted.
+
+%-------------------------------------------------------
+\subsection{Overall comparison}
+\label{sec:res_overall}
+
+Table~\ref{tab:main} shows the error of all models, both as the mean over the five nutrients and for each nutrient separately. Our final model M3-R and the whole-image baseline B1 end up with almost the same mean error, 22.1\,\% and 22.3\,\%. They are good at different things, however. M3-R estimates the mass of a dish more accurately (13.6\,\% vs.\ 15.3\,\%), while B1 is better at estimating calories (18.7\,\% vs.\ 20.3\,\%). For both models, fat is the hardest value to estimate, with an error of about 30\,\%.
+
+\begin{table}[H]
+    \centering
+    \caption{Mean PMAE and PMAE per nutrient (in \%) on the test set. Lower is better. Kcal: calories, Carb: carbohydrates, Prot: protein; for models with three seeds, the mean PMAE is given as mean\,$\pm$\,standard deviation over the seeds.}
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{llcccccc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Model & Seeds & Mean & Mass & Kcal & Fat & Carb & Prot \\
+        \hline\hline
+        B1   & 3 & 22.29\,$\pm$\,0.75 & 15.32 & 18.71 & 30.05 & 21.52 & 25.86 \\
+        B1-s & 1 & 22.98 & 16.15 & 18.69 & 30.43 & 21.42 & 28.23 \\
+        B2   & 1 & 28.13 & 20.74 & 23.37 & 37.30 & 26.50 & 32.74 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        M1        & 3 & 27.66\,$\pm$\,0.27 & 21.01 & 24.35 & 36.69 & 28.29 & 27.97 \\
+        M1-ng     & 1 & 28.60 & 21.93 & 25.66 & 37.82 & 27.07 & 30.54 \\
+        M2        & 1 & 33.90 & 25.78 & 30.34 & 41.17 & 33.45 & 38.77 \\
+        M2-nodish & 1 & 30.65 & 20.90 & 27.54 & 41.87 & 28.51 & 34.41 \\
+        M3        & 3 & 23.71\,$\pm$\,0.46 & 14.36 & 21.19 & 35.62 & 21.91 & 25.51 \\
+        M3-R      & 3 & 22.11\,$\pm$\,0.82 & 13.56 & 20.33 & 29.57 & 21.52 & 25.56 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        M4        & 1 & 21.55 & 13.55 & 19.25 & 28.52 & 20.50 & 25.94 \\
+        M4-GT     & 1 & 21.45 & 12.99 & 19.84 & 29.46 & 20.55 & 24.43 \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:main}
+\end{table}
+
+The earlier steps M1 and M2 are clearly less accurate than both. The two height models M4 and M4-GT reach 21.6\,\% and 21.5\,\%. Since they were trained with a single seed, they have to be compared with the single M3-R run of the same seed, which reaches 21.3\,\%. Adding height therefore does not improve the result, neither with the estimated nor with the measured depth.
+
+%-------------------------------------------------------
+\subsection{What each step changes}
+\label{sec:res_steps}
+
+Because we built the model step by step, we can measure what each single change contributes. Table~\ref{tab:steps_boot} compares every model with the model it was built from and shows whether the difference is larger than what we would expect from chance alone (Section~\ref{sec:stats}).
+
+\begin{table}[H]
+    \centering
+    \caption{Change in mean PMAE (percentage points) caused by each step; the second line of each row names the compared models. Negative values mean the step helps. The interval is the 95\,\% paired bootstrap interval; a step has a clear effect if the interval does not contain zero.}
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{P{1.35in}ccc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Step & Change & 95\,\% interval & Clear effect \\
+        \hline\hline
+        Mask pooling \newline {\scriptsize\textit{M1 vs.\ B2}} & $-0.3$ & [$-3.2$, $+2.6$] & no \\
+        Grams + nutrient table \newline {\scriptsize\textit{M2-nodish vs.\ M1}} & $+2.9$ & [$-0.7$, $+6.8$] & no \\
+        Without dish loss \newline {\scriptsize\textit{M2-nodish vs.\ M2}} & $-3.3$ & [$-6.4$, $-0.4$] & yes \\
+        Area \newline {\scriptsize\textit{M3 vs.\ M2-nodish}} & $-6.9$ & [$-9.7$, $-4.4$] & yes \\
+        Residual head \newline {\scriptsize\textit{M3-R vs.\ M3}} & $-1.6$ & [$-3.1$, $-0.0$] & yes \\
+        Height (estimated depth) \newline {\scriptsize\textit{M4 vs.\ M3-R}} & $+0.3$ & [$-1.0$, $+1.6$] & no \\
+        Height (measured depth) \newline {\scriptsize\textit{M4-GT vs.\ M3-R}} & $+0.2$ & [$-1.2$, $+1.6$] & no \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Final model vs.\ baseline \newline {\scriptsize\textit{M3-R vs.\ B1}} & $-0.2$ & [$-3.0$, $+2.8$] & no \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:steps_boot}
+\end{table}
+
+Three steps clearly reduce the error. Training M2 without the additional dish loss lowers the error by 3.3 points. Adding the area of each ingredient lowers it by another 6.9 points, which is by far the largest effect of all steps. Adding the residual head lowers it by 1.6 points; this effect is smaller, but it appears in all three seeds. The other steps make no measurable difference: reading the ingredient features from one shared feature map (mask pooling) is as good as cutting out each ingredient, predicting grams with a table is not better than predicting the nutrients directly as long as the area is missing, and height adds nothing on top of the area. In the last row, the final model and the whole-image baseline cannot be told apart.
+
+The residual head also changes how the errors are distributed. Without it, the models systematically predict too little fat, because oil and sauces have no mask: M3, for example, predicts 12\,\% less fat than the true total over all test dishes. With the residual head, the sum of the predictions is within 8\,\% of the true sum for all five nutrients.
+
+%-------------------------------------------------------
+\subsection{Error by number of ingredients}
+\label{sec:res_complexity}
+
+The test dishes contain between one and ten ingredients. Figure~\ref{fig:complexity} splits them into five groups by their number of ingredient masks and shows the error of each model in each group. The two best models behave in opposite ways. M3-R is clearly better than B1 on dishes with a single ingredient (18.6\,\% vs.\ 28.3\,\%) and stays ahead up to six ingredients. B1, in contrast, becomes more accurate the more ingredients a dish has and is the best model for dishes with seven or more ingredients (18.8\,\% vs.\ 23.7\,\% for M3-R). Each group contains only 16 to 42 dishes, so the individual values are uncertain, but the general trend of the two models goes in opposite directions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{complexity.pdf}
+    \caption{Mean PMAE by number of ingredient masks per dish. $n$ is the number of test dishes in each group.}
+    \label{fig:complexity}
+\end{figure}
+
+%-------------------------------------------------------
+\subsection{Qualitative examples}
+\label{sec:res_qualitative}
+
+Figure~\ref{fig:qualitative} shows two test dishes that illustrate this trend. We selected them for this purpose, so they show typical strengths of the two models rather than average cases. The predictions are averaged over the three seeds. Dish (a) contains bacon and egg whites. M3-R estimates all five values closely, while B1 underestimates the calories by about a quarter (158 instead of 214\,kcal). Dish (b) contains eight ingredients, several of them small and partly covered by others. Here B1 is close to the true values, while M3-R overestimates the mass by 46\,\% and almost doubles the protein, because it adds up eight separate estimates.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{qualitative.pdf}
+    \caption{Two test dishes with their ingredient masks and the true and predicted dish values of B1 and M3-R (mean over three seeds). (a) Few ingredients: M3-R is more accurate. (b) Many ingredients: B1 is more accurate.}
+    \label{fig:qualitative}
+\end{figure}
+
+%-------------------------------------------------------
+\subsection{Realistic test with SAM masks}
+\label{sec:res_sam}
+
+In the last experiment, the trained models receive masks from SAM instead of the human masks. We first look at how well SAM finds the ingredients. Of the 661 ingredients in the test set, SAM produced a matching mask for 305, which is less than half (46\,\%). When an ingredient was found, the SAM mask was usually very close to the human mask, with a mean overlap (IoU) of 0.82. For 18 of the 154 dishes, SAM did not find a single ingredient. Figure~\ref{fig:sam} shows two typical cases. On the first dish, all three ingredients are found. On the second dish, only one of four is found: grapes, almonds and melon consist of many small pieces, and SAM most likely returned the single pieces instead of the whole ingredient.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\columnwidth]{sam_examples.png}
+    \caption{Human masks (left) and matched SAM masks (right) for two test dishes. Top: all ingredients found. Bottom: only one of four found.}
+    \label{fig:sam}
+\end{figure}
+
+With SAM masks, the error of M3-R rises from 22.1\,\% to 51.6\,\%, more than twice as high as with human masks and far above the whole-image baseline. The predicted amounts are only about half of the true amounts, so the models mainly underestimate. M1 and M3 behave in the same way: their error rises from 27.7\,\% to 55.9\,\% and from 23.7\,\% to 57.6\,\%.
+
+Table~\ref{tab:coverage} shows that this result depends strongly on how much of a dish SAM finds. On the 35 dishes where SAM finds every ingredient, M3-R is just as accurate with SAM masks as with human masks (19.7\,\% vs.\ 19.6\,\%), even though the SAM masks have slightly different shapes and areas. The less food SAM finds, the larger the error becomes, up to 82\,\% for dishes where SAM finds less than a fifth of the food.
+
+\begin{table}[H]
+    \centering
+    \caption{Mean PMAE (in \%) of M3-R with human and with SAM masks, for test dishes grouped by how much of their food (in pixels) SAM found. The groups are small and were formed after the experiment. $^{*}$Not all ingredients found.}
+    \small
+    \begin{tabular}{lccc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Test dishes & $n$ & Human & SAM \\
+        \hline\hline
+        All ingredients found & 35 & 19.6 & 19.7 \\
+        $\geq$ 80\,\% of the food found$^{*}$ & 12 & 30.0 & 24.6 \\
+        20--80\,\% of the food found & 68 & 22.5 & 45.7 \\
+        $<$ 20\,\% of the food found & 39 & 20.4 & 82.0 \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:coverage}
+\end{table}

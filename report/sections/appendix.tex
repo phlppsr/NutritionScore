@@ -1,0 +1,110 @@
+\appendices
+\section{Additional Results}
+\label{app:results}
+
+\subsection{Training settings}
+
+Table~\ref{tab:settings} lists the settings shared by all models. The exact configuration of every run is stored in \texttt{results/<model>/seed<seed>/config.yaml} in our repository.
+
+\begin{table}[H]
+    \centering
+    \caption{Training settings of all models.}
+    \small
+    \begin{tabular}{lP{2.25in}}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Setting & Value \\
+        \hline\hline
+        Backbone & ResNet-101, pretrained on ImageNet, fine-tuned \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Feature map & $12 \times 12$ (B1, B2) or $24 \times 24$ with dilated last stage (M1--M4) \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Input size & $384 \times 384$ pixels \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Optimiser & Adam, learning rate $10^{-4}$, multiplied by 0.985 after every epoch \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Epochs & 200, weights of the epoch with the lowest validation loss \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Batch size & 8 dishes (B2: 3 dishes) \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Regularisation & dropout 0.2, no weight decay \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Augmentation & horizontal and vertical flips, brightness, contrast and saturation $\pm$20\,\% (our crop); random resized crop and horizontal flip (Hand preprocessing) \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Heads & SE block (reduction 16); class embedding with 32 values; MLP $\rightarrow 1024 \rightarrow 256 \rightarrow$ output; residual head $2048 \rightarrow 256 \rightarrow 5$ \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Precision & mixed precision on GPU \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:settings}
+\end{table}
+
+\subsection{Further comparisons}
+
+Table~\ref{tab:more_boot} contains paired bootstrap comparisons that are not shown in Section~\ref{ch:results}.
+
+\begin{table}[H]
+    \centering
+    \caption{Further comparisons: difference in mean PMAE (A $-$ B, in percentage points) with 95\,\% paired bootstrap interval. The second line of each row says what the comparison tests.}
+    \footnotesize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{P{1.45in}cc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Comparison (A $-$ B) & Seeds & Difference [95\,\% CI] \\
+        \hline\hline
+        M1 $-$ M1-ng \newline {\scriptsize\textit{image vector}} & 1 & $-0.81$ [$-3.06$, $+1.36$] \\
+        M1 $-$ B1 \newline {\scriptsize\textit{mask pooling vs.\ whole image}} & 3 & $+5.37$ [$+2.58$, $+8.09$] \\
+        M3 $-$ M1 \newline {\scriptsize\textit{grams, table and area together}} & 3 & $-3.95$ [$-6.27$, $-1.59$] \\
+        M4-GT $-$ M4 \newline {\scriptsize\textit{measured vs.\ estimated depth}} & 1 & $-0.10$ [$-1.45$, $+1.17$] \\
+        M3-R $-$ B1-s \newline {\scriptsize\textit{final model vs.\ B1 with our crop}} & 1 & $-1.73$ [$-4.39$, $+1.00$] \\
+        B1-s $-$ B1 \newline {\scriptsize\textit{our crop vs.\ Hand preprocessing}} & 1 & $+1.52$ [$-0.06$, $+3.11$] \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        M1 (SAM) $-$ M1 \newline {\scriptsize\textit{SAM vs.\ human masks}} & 3 & $+28.21$ [$+22.58$, $+33.73$] \\
+        M3 (SAM) $-$ M3 \newline {\scriptsize\textit{SAM vs.\ human masks}} & 3 & $+33.90$ [$+27.62$, $+39.92$] \\
+        M3-R (SAM) $-$ M3-R \newline {\scriptsize\textit{SAM vs.\ human masks}} & 3 & $+29.53$ [$+23.54$, $+35.52$] \\
+        M3-R (SAM) $-$ B1 \newline {\scriptsize\textit{realistic M3-R vs.\ B1}} & 3 & $+29.35$ [$+24.20$, $+34.25$] \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:more_boot}
+\end{table}
+
+\subsection{Threshold of the table-plane fit}
+
+The RANSAC fit of the table plane (Section~\ref{sec:m4}) counts a pixel as part of the plane if its depth lies within a threshold of the plane, given as a share of the table depth. We chose this threshold on 150 random training dishes as the value at which the heights from Depth Anything and from the RealSense sensor agree best (Table~\ref{tab:threshold}).
+
+\begin{table}[H]
+    \centering
+    \caption{Agreement of the mean ingredient height from estimated and measured depth (Spearman correlation over 382 masks of 150 training dishes) for different thresholds.}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{lcccccc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Threshold & 0.5\,\% & 1\,\% & 1.5\,\% & 2\,\% & 3\,\% & 5\,\% \\
+        \hline\hline
+        Spearman & 0.17 & 0.29 & 0.50 & 0.59 & 0.61 & 0.55 \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:threshold}
+\end{table}
+
+\subsection{SAM segmentation statistics}
+
+Table~\ref{tab:sam_stats} summarises the output of SAM on the 154 test dishes.
+
+\begin{table}[H]
+    \centering
+    \caption{Statistics of the SAM masks on the test set (ViT-H, standard automatic mask generator, matching at IoU $\geq$ 0.5).}
+    \small
+    \begin{tabular}{lc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Measure & Value \\
+        \hline\hline
+        Candidate masks per image (mean) & 76.1 \\
+        Annotated ingredients found & 305 of 661 (46.1\,\%) \\
+        Mean IoU of the matched masks & 0.82 \\
+        Annotated food pixels covered & 44.8\,\% \\
+        Matched pixels outside annotated food & 0.3\,\% of the food area \\
+        Dishes without any match & 18 of 154 \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:sam_stats}
+\end{table}

@@ -1,0 +1,49 @@
+% How the final model (M3-R) estimates a dish, with one real example dish.
+% Grams = weighed amounts of this dish (for illustration), per-gram values = our nutrient table (train split).
+% Included from chapters/04_method.tex
+\definecolor{cpizza}{RGB}{31,119,180}
+\definecolor{crice}{RGB}{255,127,14}
+\definecolor{cbeans}{RGB}{44,160,44}
+\definecolor{cgreens}{RGB}{214,39,40}
+\begin{tikzpicture}[
+    font=\footnotesize,
+    head/.style={align=center, font=\scriptsize\bfseries, text width=2.5cm},
+    cell/.style={draw, rounded corners=2pt, minimum height=0.6cm, minimum width=2.1cm, align=center, fill=white},
+    arr/.style={-{Stealth[length=1.6mm]}, semithick},
+    dot/.style={rectangle, minimum size=0.28cm, inner sep=0pt},
+]
+% image
+\node[inner sep=0pt] (img) at (2.1,0) {\includegraphics[width=4.2cm]{example_overlay.png}};
+\node[head, text width=4.2cm, above=0.12cm of img] {Image with ingredient masks};
+
+% column headers
+\node[head, text width=2.2cm] at (6.05,2.2)  {Ingredient\\(from its mask)};
+\node[head, text width=2.2cm] at (8.6,2.2)   {Step 1: estimate\\the grams};
+\node[head, text width=2.6cm] at (11.15,2.2) {Step 2: $\times$ kcal\\per gram of the class};
+\node[head, text width=2.2cm] at (13.75,2.2) {Calories of\\the ingredient};
+
+% rows: name, grams, per gram, kcal
+\foreach \y/\c/\name/\g/\pg/\kcal in {
+     1.35/cpizza/pizza/88 g/{2.68 kcal/g}/236 kcal,
+     0.45/crice/rice/122 g/{1.29 kcal/g}/157 kcal,
+    -0.45/cbeans/green beans/85 g/{0.31 kcal/g}/27 kcal,
+    -1.35/cgreens/leafy greens/42 g/{0.25 kcal/g}/10 kcal}{
+  \node[dot, fill=\c] at (5.05,\y) {};
+  \node[anchor=west] at (5.22,\y) {\name};
+  \node[cell, minimum width=1.6cm] (g) at (8.6,\y) {\g};
+  \node[cell, minimum width=2.3cm] (p) at (11.15,\y) {\pg};
+  \node[cell, minimum width=1.8cm] (k) at (13.75,\y) {\kcal};
+  \draw[arr] (7.25,\y) -- (g.west);
+  \draw[arr] (g.east) -- (p.west);
+  \draw[arr] (p.east) -- (k.west);
+}
+\draw[arr] (img.east) -- (4.8,0);
+
+% bottom: sum + residual = dish
+\node[cell, fill=gray!8, minimum width=2.4cm] (sum) at (8.3,-2.75) {Sum: 430 kcal};
+\node[cell, fill=gray!8, text width=2.7cm, font=\scriptsize] (res) at (11.15,-2.75) {$+$ residual head\\(oil, sauce, food\\without a mask)};
+\node[cell, fill=gray!8, text width=1.9cm, font=\scriptsize] (dish) at (14.1,-2.75) {$=$ dish calories\\(true: 544 kcal)};
+\draw[arr] (13.75,-1.7) -- ++(0,-0.3) -| (sum.north);
+\draw[arr] (sum.east) -- (res.west);
+\draw[arr] (res.east) -- (dish.west);
+\end{tikzpicture}

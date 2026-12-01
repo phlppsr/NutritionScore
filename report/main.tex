@@ -1,0 +1,66 @@
+\documentclass[conference]{IEEEtran}
+% CAP 5410 final report, based on the IEEE Conference Template (Overleaf)
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+% added for this report
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}  % \specialrule in the tables
+\usepackage{array}
+\usepackage{url}
+\usepackage{float}     % [H] for the appendix tables
+
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, calc}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\graphicspath{{figures/}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\raggedbottom  % no stretched gaps around figures and tables that stay at their paragraph
+\begin{document}
+
+\title{Weighing the Ingredients: Ingredient-Level Gram Estimation for Nutrient Prediction from Overhead Food Images}
+
+\author{\IEEEauthorblockN{Philipp Schäfer}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Florida Polytechnic University}\\
+Lakeland, FL, USA}
+\and
+\IEEEauthorblockN{Johannes Böhme}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Florida Polytechnic University}\\
+Lakeland, FL, USA}
+}
+
+\maketitle
+
+\begin{abstract}
+Estimating the nutrients of a meal from a single photo could make dietary tracking much easier, but it requires judging not only what food is on a plate but also how much of it. Most methods predict the nutrients of a dish directly from the whole image. In this project, we follow the idea of a kitchen scale instead: for every ingredient, a network estimates its weight in grams, and the nutrients follow from a table of nutrients per gram. We build this model in small steps on overhead images from the Nutrition5k dataset with ingredient masks from previous work, and we test every step against the previous one over three training runs with a paired bootstrap. Our final model reaches a mean error of 22.1\,\% over mass, calories, fat, carbohydrates and protein, on par with a whole-image baseline (22.3\,\%), while also reporting the grams and nutrients of each ingredient. The area of each ingredient mask is by far the most useful addition, and a residual head that accounts for food without a mask, such as oil and sauce, removes a systematic underestimation of fat. Height from an estimated or even a measured depth map does not improve the results. When the human masks are replaced by automatic masks from the Segment Anything Model, the error rises to 51.6\,\%, because fewer than half of the ingredients are found; on dishes where all ingredients are found, the error does not change. Finding the ingredients, not estimating their amount, is therefore the main obstacle for a realistic application of this approach.
+\end{abstract}
+
+\begin{IEEEkeywords}
+nutrient estimation, food image analysis, ingredient segmentation, portion size estimation, Nutrition5k
+\end{IEEEkeywords}
+
+\input{sections/01_introduction}
+\input{sections/02_related_work}
+\input{sections/03_data_setup}
+\input{sections/04_method}
+\input{sections/05_results}
+\input{sections/06_discussion}
+\input{sections/07_conclusion}
+
+\section*{Contribution Statement}
+Philipp Schäfer and Johannes Böhme worked on all parts of this project together. This includes the design of the study, the data pipeline, the implementation of the baselines and of our models, the training runs, the evaluation including the test with automatic SAM masks, and the writing of this report. Both authors discussed all design decisions and results together.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\input{sections/appendix}
+
+\end{document}

@@ -1,0 +1,24 @@
+\section{Related Work}
+\label{ch:related}
+
+\subsection{Nutrient estimation from food images}
+
+Image-based dietary assessment has been studied for many years, and recent surveys give an overview of methods for food recognition and portion estimation \cite{min2019foodcomputing, lo2020review}. Recognising a food is well studied on large datasets such as Food-101 \cite{bossard2014food101}, but it does not tell how much of the food is on the plate. Early systems estimated nutrients in two stages. Im2Calories \cite{meyers2015} recognized the foods on a plate and looked up their nutrients, and noted that outside of known restaurant menus the system also has to estimate the size of each food, which requires segmentation and depth or volume estimation. Nutrition5k \cite{thames2021} made the problem measurable on real cafeteria dishes with weighed ingredients. Its baselines predict the five nutrient values of a dish directly from the image with a CNN and show that adding a depth image clearly improves this direct prediction. Most later work on Nutrition5k follows this direct, whole-dish approach and improves the network, for example by fusing the image with a depth map that is predicted from the RGB image instead of measured by a sensor \cite{han2023dpf}.
+
+NutritionVerse \cite{tai2023nutritionverse} compared both families on a synthetic and a real dataset: direct prediction networks and indirect, segmentation-based approaches that first find the food items and then compute their nutrients. Our work belongs to the indirect family, but we evaluate it on the real Nutrition5k images and keep the network-based amount estimation of the direct models.
+
+\subsection{Segmentation for nutrient regression}
+
+Zhao et al.~\cite{zhao2024} annotated binary food masks for Nutrition5k and used them to separate food from background before the regression. Hand et al.~\cite{hand2026} went one step further and drew ingredient-level masks for 1,056 dishes. They compared three inputs with the same ResNet-101 backbone with squeeze-and-excitation attention \cite{he2016resnet, hu2018senet}: the full image, the image with a binary food mask, and one cut-out per ingredient whose predictions are added up. The finer ingredient-level input did not improve the results, and its relative performance depended on how many ingredients a dish contained. Our two baselines follow their full-image and ingredient cut-out setups. We use their masks, but instead of predicting nutrients from each cut-out, we read the image features inside each mask, predict grams and convert them with a nutrient table.
+
+\subsection{Portion size from area and depth}
+
+Converting a food amount into nutrients with a composition table is standard in dietary assessment; the hard part is the amount. Geometry-based methods estimate it from the visible size of the food. Vinod et al.~\cite{vinod2024portion}, for example, fit a 3D model of a food to the image and scale its known volume by the ratio between the area the food covers in the photo and in a rendered image. Depth information is the other common source, either from a depth sensor \cite{thames2021} or from monocular depth estimation \cite{han2023dpf}. Recent monocular depth models such as Depth Anything V2 \cite{yang2024depthv2} also offer variants that predict metric depth. In our setting the camera is fixed, so the area of a mask is already a direct size cue. We test whether height from an estimated or a measured depth map adds information on top of it.
+
+\subsection{Food segmentation}
+
+Ingredient-level segmentation of food is difficult because ingredients overlap and the same ingredient can look very different. FoodSeg103 \cite{wu2021foodseg} provides pixel-level ingredient labels for 103 classes. The Segment Anything Model (SAM) \cite{kirillov2023} produces masks for arbitrary objects without training on a specific domain, but the masks carry no class labels. FoodSAM \cite{lan2023foodsam} adds these labels by combining SAM with a semantic food segmenter. We use SAM to test our models with automatically generated masks. A full FoodSAM pipeline would additionally require mapping its 103 classes to the 40 classes of our data, which we leave for future work.
+
+\subsection{Data quality of Nutrition5k}
+
+Bianco et al.~\cite{bianco2025} examined dishes that were consistently mispredicted by several models and found, among others, images whose visible food did not match the ingredient list, images of poor quality, and ingredient masses that did not add up to the dish mass. Such errors put a lower limit on the error any model can reach. We observe a related effect in our data: the annotated ingredient masks do not cover the full dish (Section~\ref{sec:dataset}).

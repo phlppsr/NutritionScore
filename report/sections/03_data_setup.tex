@@ -1,0 +1,75 @@
+\section{Data and Experimental Setup}
+\label{ch:data}
+
+\subsection{Dataset}
+\label{sec:dataset}
+
+We use the overhead images of Nutrition5k \cite{thames2021}. Each image shows one cafeteria dish from a camera that is mounted at a fixed height above the table. For every dish, the dataset lists the weighed ingredients and the resulting mass, calories, fat, carbohydrates and protein. Hand et al.~\cite{hand2026} drew ingredient-level segmentation masks for 1,056 of these dishes and grouped the ingredients into coarse classes. Each mask covers one ingredient instance and comes with the grams and nutrients of that ingredient. Their annotations, splits and code are publicly available.\footnote{\url{https://github.com/liamhand/ingredient-level-nutrition-regression}} We use their annotations and test split, and our implementation of the preprocessing, the loss and the two baselines follows their code. Figure~\ref{fig:example} shows an example.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{example_dish.png}
+    \caption{Example dish from the training split. Left: overhead image. Right: ingredient masks of Hand et al.~\cite{hand2026} with the weighed grams of each ingredient. The dashed line marks the left border of the crop used by our models (Section~\ref{sec:preprocessing}).}
+    \label{fig:example}
+\end{figure}
+
+Some dishes are served in deep bowls instead of on flat plates. In these images the rim hides part of the food and the food lies at a different height, which makes area and height a poor measure of the amount. We therefore removed 39 dishes that we marked by hand as bowls or similar containers. This leaves 1,017 dishes with 2,834 ingredient masks in 40 classes.
+
+We keep the test split of Hand et al.~\cite{hand2026}, which contains 154 dishes after filtering. From their training split we hold out 10\,\% of the dishes (random, seed 42) as a validation set for model selection. Table~\ref{tab:splits} summarizes the three splits. Test dishes contain clearly more ingredients than training dishes (4.3 vs.\ 2.6 masks per dish on average) and are heavier, so the test set is harder than the training data would suggest.
+
+\begin{table}[H]
+    \centering
+    \caption{Dataset splits after removing dishes served in containers. Mass and calories are the mean ground-truth values per dish. Masks without nutrient values are kept in the input but ignored in the ingredient-level loss.}
+    \begin{tabular}{lccc}
+        \specialrule{1.5pt}{0pt}{0pt}
+        & Train & Validation & Test \\
+        \hline\hline
+        Dishes & 777 & 86 & 154 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Ingredient masks & 1,984 & 189 & 661 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Masks per dish & 2.6 & 2.2 & 4.3 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Masks without nutrient values & 60 & 3 & 31 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Mean mass (g) & 188.8 & 146.5 & 249.4 \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        Mean calories (kcal) & 229.7 & 188.2 & 274.4 \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:splits}
+\end{table}
+
+The masks do not describe the full dish. Oil, dressings and small toppings are often not annotated, and some masks have no nutrient values. If we add up the true values of all masks of a test dish and compare the sum with the true dish value, the error is already 10.7\,\% on average, and only 78\,\% of the fat of a dish is covered by its masks. Any model that only adds up its ingredient predictions inherits this gap.
+
+\subsection{Error measure}
+\label{sec:metric}
+
+We follow Thames et al.~\cite{thames2021} and Hand et al.~\cite{hand2026} and report the percentage mean absolute error (PMAE) for each of the five nutrients. It is the mean absolute error divided by the mean ground-truth value of that nutrient:
+\begin{equation}
+  \mathrm{PMAE} = 100\,\% \cdot \frac{\sum_{i=1}^{N} |\hat{y}_i - y_i|}{\sum_{i=1}^{N} y_i},
+  \label{eq:pmae}
+\end{equation}
+where $\hat{y}_i$ and $y_i$ are the predicted and true value of dish $i$ and $N$ is the number of test dishes. Dividing by the mean makes the five nutrients comparable even though they have very different scales. A PMAE of 20\,\% for mass, for example, means that the prediction is off by one fifth of an average dish weight. As a single summary number we use the \emph{mean PMAE}, the average over the five nutrients. All errors are measured on the dish level against the dish values of the dataset, also for models that predict ingredients.
+
+\subsection{Preprocessing}
+\label{sec:preprocessing}
+
+The images have a size of $640 \times 480$ pixels. The dish is always placed in the right part of the image, and the left quarter contains almost no food (0.2\,\% of all mask pixels lie there, see Figure~\ref{fig:example}). For our models we cut this strip away and resize the remaining $480 \times 480$ square to $384 \times 384$ pixels. Masks are cut in exactly the same way. Because the square is scaled evenly, the share of the image that an ingredient covers stays the same. During training we flip images and masks horizontally and vertically and randomly change brightness, contrast and saturation by up to 20\,\%. The two baselines use the original preprocessing of Hand et al.~\cite{hand2026} instead (random resized crop and horizontal flip during training, resize and center crop for testing). To check that the preprocessing alone does not explain differences, we also train the first baseline with our crop (B1-s).
+
+\begin{figure*}[!t]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/overview.tex}}
+    \caption{How the final model estimates a dish, shown for the calories of one training dish. Grams are multiplied by the calories per gram of the class; a residual head adds food without a mask. Grams shown are the weighed amounts.}
+    \label{fig:overview}
+\end{figure*}
+
+\subsection{Training protocol}
+\label{sec:training}
+
+All models use the same backbone and the same training protocol, so that differences come from the model design and not from tuning. The backbone is a ResNet-101 \cite{he2016resnet} pretrained on ImageNet \cite{deng2009imagenet}, which is fine-tuned together with the rest of the model. We train for 200 epochs with the Adam optimizer \cite{kingma2015adam}, a learning rate of $10^{-4}$ that is multiplied by 0.985 after every epoch, and a batch size of 8 dishes (3 dishes for the cut-out baseline B2, which processes one image per ingredient). We keep the weights of the epoch with the lowest validation loss. Unless stated otherwise, the loss is the normalized absolute error of Hand et al.~\cite{hand2026}: the absolute error summed over a batch and divided by the summed true values, added over the five nutrients. This is the training version of Equation~\ref{eq:pmae}. Models that predict ingredients are supervised per ingredient class: the predictions of all masks of the same class in a dish are added and compared with the true value of that class. Masks without nutrient values are ignored in this loss but are still part of the input. All models are implemented in PyTorch \cite{paszke2019pytorch} and were trained on Kaggle with NVIDIA T4 GPUs. The full list of settings is given in Appendix~\ref{app:results}; our source code, the configuration of every run and a README with instructions for reproducing all results are submitted with this report.
+
+\subsection{Statistical comparison}
+\label{sec:stats}
+
+With only 154 test dishes, small differences between models can be caused by chance. We therefore train the main models (B1, M1, M3 and M3-R) with three random seeds (42, 43 and 44) and report the mean and standard deviation over the seeds. The remaining ablations use one seed, which we state in every table. To compare two models we use a paired bootstrap \cite{efron1993bootstrap} over the test dishes: we draw 154 dishes with replacement 10,000 times, compute the mean PMAE of both models on the same sample (averaged over the seeds that both models share), and take the 2.5th and 97.5th percentile of the difference as a 95\,\% interval. We call a difference significant if this interval does not contain zero.

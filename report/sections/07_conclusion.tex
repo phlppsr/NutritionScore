@@ -1,0 +1,16 @@
+\section{Conclusion and Future Work}
+\label{ch:conclusion}
+
+We studied whether nutrient estimation from overhead food images improves when the model estimates the grams of every ingredient and converts them with a nutrient table, similar to weighing each ingredient on a kitchen scale. We built the model in small steps on Nutrition5k with the ingredient masks of Hand et al.~\cite{hand2026} and tested each step against the previous one.
+
+The final model, M3-R, reaches a mean error of 22.1\,\%, which is on par with a model that looks at the whole image (22.3\,\%). Unlike the whole-image model, it also reports the grams and nutrients of each ingredient. Two steps were essential to reach this point. The area of each ingredient mask gave the model a direct measure of the amount and caused the largest improvement, and a residual head corrected the underestimation caused by food without a mask. Mask pooling alone, predicting grams without a size cue, and adding height from an estimated or a measured depth map did not improve the results. The two best models are strong on different dishes: the gram-based model on dishes with few ingredients, the whole-image model on dishes with many.
+
+When the human masks were replaced by automatic masks from SAM, the error of the gram-based model more than doubled, because SAM found fewer than half of the ingredients. On the dishes where all ingredients were found, the error did not change. The weak point of the approach in a realistic setting is therefore finding the ingredients, not estimating their amount.
+
+Several directions follow from these results:
+\begin{itemize}
+  \item \textbf{Better ingredient segmentation.} A segmentation model trained on food images, or one that groups small pieces such as grapes into one ingredient, would directly address the main weakness found in the SAM test.
+  \item \textbf{Predicting the ingredient classes.} Our models use the annotated class of each ingredient. A complete system would have to recognise the classes as well, for example with a food segmentation model such as FoodSAM \cite{lan2023foodsam}, mapped to the classes of our nutrient table.
+  \item \textbf{Combining both models.} Because the gram-based and the whole-image model are strong on different dishes, a combination of both, for example weighted by the number of ingredients, could be more accurate than either model alone.
+  \item \textbf{Other cameras.} The area cue relies on the fixed camera of Nutrition5k. For photos taken with a phone, the area would have to be measured relative to a known reference, such as the plate.
+\end{itemize}

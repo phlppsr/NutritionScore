@@ -1,0 +1,24 @@
+\section{Introduction}
+\label{ch:intro}
+
+Knowing what is on a plate, and how much of it, is the starting point for most dietary advice. In practice this information is still collected by hand: people log their meals, look up portion sizes and guess weights. This takes time and is often inaccurate, because portion sizes are hard to judge and intake is frequently underreported \cite{subar2015selfreport, lo2020review}. A system that estimates the nutrients of a meal from a single photo would remove most of this effort.
+
+Estimating nutrients from an image is difficult. A photo only shows the surface of the food, so oil, sauces and ingredients that lie under other ingredients are partly or completely hidden. Two dishes that look almost the same can contain very different amounts of fat. Most importantly, the model does not only have to recognize what kind of food it sees, it also has to judge how much of it there is.
+
+The Nutrition5k dataset \cite{thames2021} made this task measurable. It contains overhead photos of real cafeteria dishes together with the weight of every ingredient and the resulting mass, calories, fat, carbohydrates and protein of the dish. Most methods trained on it treat a dish as a whole: a convolutional neural network (CNN) looks at the full image and directly predicts the five values. Recently, Hand et al.~\cite{hand2026} added ingredient-level segmentation masks to a subset of Nutrition5k and tested whether a more detailed input helps. In their study it did not. Predicting each ingredient separately from a cut-out image and adding up the results was less accurate than looking at the whole image.
+
+In their ingredient-level setup, the network has to infer the nutrients of each ingredient from its appearance alone. We ask whether the same masks can be used in a way that is closer to how a person would solve the task with a kitchen scale: identify each ingredient, estimate how many grams of it are on the plate, and look up its nutrients per gram. The research question of this project is:
+
+\begin{quote}
+\emph{Can a model that estimates the grams of each ingredient and converts them with a nutrient table match a whole-image model, and which parts of this design actually matter?}
+\end{quote}
+
+To answer this question, we build the model in small steps. Each step changes exactly one thing, so its effect can be measured on its own. We start from a model that reads the image features inside each ingredient mask (M1), then let the network predict only grams and take the nutrients from a fixed table (M2), add the visible area of each ingredient as a size cue (M3), add a small head for food that the masks do not cover, such as oil or sauce (M3-R), and finally add the height of each ingredient estimated from a depth map (M4). We compare all models with the two baselines of Hand et al.~\cite{hand2026}, train the most important ones with three random seeds, and test differences with a paired bootstrap. Because the masks of the main experiments are drawn by humans, we also test the best model with masks that are produced automatically by the Segment Anything Model (SAM) \cite{kirillov2023}.
+
+Our main contributions are:
+\begin{itemize}
+  \item A step-by-step study of ingredient-level nutrient prediction on Nutrition5k, in which every design step is evaluated against the previous one.
+  \item A gram-based model (M3-R) that reaches a mean percentage error of 22.1\,\%, on par with the whole-image baseline (22.3\,\%), while also reporting the grams and nutrients of every ingredient.
+  \item The finding that the visible area of an ingredient is the most useful size cue, and that height from an estimated or even a measured depth map adds no measurable benefit on this data.
+  \item A realistic test with automatically generated masks, which shows that the current bottleneck is finding the ingredients, not estimating their amount.
+\end{itemize}

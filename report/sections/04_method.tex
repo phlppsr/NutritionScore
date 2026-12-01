@@ -1,0 +1,91 @@
+\section{Method}
+\label{ch:method}
+
+All models share the same image backbone, a ResNet-101 \cite{he2016resnet}, and differ only in what happens after it. We first describe the two baselines and then build our model in five steps (Table~\ref{tab:steps}). Figure~\ref{fig:overview} shows with a real dish how the final model (M3-R) arrives at the calories of a meal.
+
+\begin{table}[H]
+    \centering
+    \caption{The five steps from M1 to M4. Each step keeps everything from the previous one and changes one thing.}
+    \small
+    \begin{tabular}{llP{2.05in}}
+        \specialrule{1.5pt}{0pt}{0pt}
+        Step & Model & What changes \\
+        \hline\hline
+        1 & M1 & Features of each ingredient are read from one shared feature map (mask pooling) \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        2 & M2 & The network predicts grams; nutrients come from a fixed table per class \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        3 & M3 & The area of each mask is an additional input \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        4 & M3-R & A residual head adds food that has no mask (oil, sauce) \\
+        \specialrule{0.5pt}{0pt}{0pt}
+        5 & M4 & The height of each ingredient from a depth map is an additional input \\
+        \specialrule{1.5pt}{0pt}{0pt}
+    \end{tabular}
+    \label{tab:steps}
+\end{table}
+
+%-------------------------------------------------------
+\subsection{Baselines}
+\label{sec:baselines}
+
+\textbf{B1 (whole image).} The first baseline follows Hand et al.~\cite{hand2026}. The full image passes through the ResNet-101. A squeeze-and-excitation (SE) block \cite{hu2018senet} reweights the feature channels, the feature map is averaged into one vector, and three fully connected layers ($2048 \rightarrow 1024 \rightarrow 256 \rightarrow 5$) predict the five dish values directly. B1 uses the preprocessing of Hand et al.~\cite{hand2026}, B1-s is the same model with our crop (Section~\ref{sec:preprocessing}).
+
+\textbf{B2 (one cut-out per ingredient).} The second baseline is the ingredient-level setup of Hand et al.~\cite{hand2026}. For every mask, a separate image is created in which everything outside the mask is black. Each of these cut-outs passes through the same network as B1, which predicts five values for that ingredient. The dish value is the sum over all ingredients.
+
+%-------------------------------------------------------
+\subsection{Step 1: Mask pooling (M1)}
+\label{sec:m1}
+
+In B2, every ingredient passes through the backbone separately and the network only sees its cut-out. M1 instead passes the full image through the backbone once and reads the features of each ingredient directly from the resulting feature map, so each ingredient is described in the context of the whole plate. To keep small ingredients visible, the last stage of the ResNet uses dilated convolutions \cite{yu2016dilated}, so that the feature map has $24 \times 24$ instead of $12 \times 12$ cells. We scale each mask down to the same grid; every cell then holds the share of its pixels that belong to the ingredient. The feature vector of an ingredient is the average of all cell features, weighted by these shares (\emph{masked average pooling}). For very small masks that cover less than a quarter of a cell in total, we use the single cell with the largest share instead.
+
+The pooled vector of an ingredient is combined with two more pieces of information: a vector that describes the whole image (the average over all cells) and a learned vector for the ingredient class (\emph{class embedding}, 32 numbers). A small network of three fully connected layers ($4128 \rightarrow 1024 \rightarrow 256 \rightarrow 5$) predicts five values per ingredient, and the dish value is their sum, as in B2. M1-ng is the same model without the image vector.
+
+%-------------------------------------------------------
+\subsection{Step 2: Grams and a nutrient table (M2)}
+\label{sec:m2}
+
+M1 still has to learn from appearance alone how much fat or protein an ingredient contains. In M2, the network predicts only one number per ingredient, its weight in grams, and the nutrients follow from a fixed table:
+\begin{equation}
+  \text{nutrient}_k = \text{grams}_k \times \text{table}[\text{class}_k, \text{nutrient}].
+  \label{eq:table}
+\end{equation}
+For every class, the table stores the nutrients per gram. We compute it from the training split only, as the sum of each nutrient over all ingredients of that class divided by the sum of their grams. The first column of the table is 1, so the predicted mass of an ingredient is simply its grams. Classes that do not occur in the training split use the average over all ingredients.
+
+Grams can only be positive and vary from a few grams of herbs to several hundred grams of rice. The network therefore predicts $\log(1 + \text{grams})$, which is kept positive with a softplus function. The loss compares this value with the true $\log(1 + \text{grams})$ of each ingredient class in the dish (absolute difference). On a log scale, an error of 10\,\% counts about the same for a small and a large ingredient. We also tested an additional loss on the five dish values, which is the same loss as in M1. This variant is called M2, the variant with only the gram loss M2-nodish.
+
+%-------------------------------------------------------
+\subsection{Step 3: Ingredient area (M3)}
+\label{sec:m3}
+
+Because the camera is mounted at a fixed height, the area that an ingredient covers in the image is a direct hint at its amount. The pooled features describe what an ingredient looks like, but they do not tell the network how large the mask is. M3 therefore adds the area as one extra input number: the number of mask pixels divided by the number of pixels of the cropped image. We use the logarithm of this share and standardise it with the mean and standard deviation of the training masks. Everything else is identical to M2-nodish.
+
+%-------------------------------------------------------
+\subsection{Step 4: Residual head (M3-R)}
+\label{sec:m3r}
+
+The masks do not cover the full dish (Section~\ref{sec:dataset}). Oil, dressings and small toppings are part of the true dish value but have no mask, so a model that only adds up its ingredients systematically underestimates the dish. M3-R adds a small \emph{residual head} that predicts these missing amounts from the image vector of the whole dish (two fully connected layers, $2048 \rightarrow 256 \rightarrow 5$, with positive output). The dish value becomes
+\begin{equation}
+  \text{dish} = \sum_{k} \text{nutrient}_k + \text{residual}.
+  \label{eq:residual}
+\end{equation}
+
+The residual head is trained with the dish-level loss. A plain dish loss could also push the network to increase the grams of the visible ingredients to make up for the missing food. To avoid this, the dish loss does not change the gram predictions: the sum over the ingredients is treated as a fixed value in this loss (technically, its gradient is stopped), so only the residual head learns from it. The grams are still trained with the gram loss of M2.
+
+%-------------------------------------------------------
+\subsection{Step 5: Height from depth (M4, M4-GT)}
+\label{sec:m4}
+
+Area alone cannot tell a thin slice from a high pile. M4 adds the height of each ingredient, estimated from a single RGB image. We use the metric indoor version of Depth Anything V2 \cite{yang2024depthv2} (small model) to predict a depth map for every image. At the short distance of about 0.37\,m between camera and table, its depth values are too large by a factor of 2.0 to 2.5, and the factor changes from image to image. We therefore only use height relative to the table:
+\begin{enumerate}
+  \item We fit a plane to the depth of all pixels outside the ingredient masks. Because these pixels also include plates and bowls, we use RANSAC \cite{fischler1981ransac}: we repeatedly fit a plane through three random points and keep the plane that most pixels agree with (within 2\,\% of the table depth), then refine it with a least-squares fit. This plane is the table.
+  \item For every pixel, the relative height is $h = (Z_\text{table} - Z) / Z_\text{table}$, where $Z$ is the depth of the pixel and $Z_\text{table}$ the depth of the table plane at that pixel. Dividing by the table depth removes a wrong overall scale of the depth map. Negative values are set to zero.
+  \item For every mask, we take the mean height and the 90th percentile of the heights (the ``top'' of the ingredient) as two extra input numbers, again on a log scale and standardised with training statistics.
+\end{enumerate}
+We do not add a separate volume feature, because on a log scale area times height is just the sum of the two inputs the network already has. M4-GT is the same model with the depth map of the RealSense sensor that was used to record Nutrition5k. It serves as an upper bound for what height can contribute.
+
+%-------------------------------------------------------
+\subsection{Realistic test with automatic masks}
+\label{sec:sam_method}
+
+All models above receive the human-drawn masks of Hand et al.~\cite{hand2026} at test time. A real application would have to find the ingredients itself. To estimate how much this matters, we replace the human masks at test time with masks produced by the Segment Anything Model (SAM) \cite{kirillov2023}, using the largest model (ViT-H) and its standard automatic mask generator on the full images. SAM finds objects but does not name them. We therefore assign every human mask at most one SAM mask, the one with the largest overlap, if the overlap measured as intersection over union (IoU) is at least 0.5. The SAM mask then takes over the class of the human mask. Human masks without a match count as missed ingredients, and SAM masks without a match are discarded. The trained models are not changed; only the masks, and with them the pooled features and areas, are replaced. Because the classes still come from the annotations, this test measures the effect of realistic segmentation, not of realistic classification.

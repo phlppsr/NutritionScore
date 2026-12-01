@@ -1,0 +1,47 @@
+\section{Discussion}
+\label{ch:discussion}
+
+The results show that the idea of weighing each ingredient can reach the accuracy of a whole-image model, but only once the model knows how large each ingredient is and can account for food that has no mask. In this section we discuss why the individual steps behaved as they did, why the two best models are strong on different dishes, and what the test with automatic masks means for a real application. We end with the limitations of this study.
+
+%-------------------------------------------------------
+\subsection{Why the first steps did not help}
+\label{sec:disc_first}
+
+Mask pooling (M1) was not better than cutting out each ingredient (B2). Both models describe an ingredient by what it looks like: its colour, texture and shape. An average over the features inside a mask, however, looks almost the same for a small and for a large portion of rice. Neither model is told directly how much of an ingredient there is, and both have to infer it from indirect hints. We think this is the main reason why both stay clearly behind the whole-image baseline.
+
+Predicting grams and taking the nutrients from a table (M2) did not solve this problem either, because the network still did not know the size of an ingredient. With the additional dish loss, M2 became even worse. The masks do not cover oil, sauces and small toppings, so the true dish value is larger than the sum of the masked ingredients. The dish loss asks the network to reach the full dish value anyway, and the only way it can do so is to predict more grams for the visible ingredients. In our runs, M2 overestimated the mass of the dishes by 15\,\% on average. The fixed table also costs accuracy on its own: if we multiply the \emph{true} grams of every ingredient by the table, the error is still 14.6\,\%. A class such as ``rice'' contains plain rice as well as rice cooked with butter, and the table can only store their average.
+
+%-------------------------------------------------------
+\subsection{Why area helps and height does not}
+\label{sec:disc_area}
+
+Adding the area of each mask was the largest improvement of all steps. In Nutrition5k, the camera is mounted at a fixed height above the table, so a portion that covers twice as many pixels is roughly twice as large. Together with the class, the area gives the network a direct measure of the amount, which the pooled features were missing. Only with this measure does the gram-based design pay off.
+
+We expected height to add the missing third dimension, but it did not, not even with the depth measured by the sensor. To understand why, we looked at the masks of 150 training dishes. Within each ingredient class, the area alone explains 55.5\,\% of the variation in grams; adding the mean height raises this only to 55.9\,\%, for estimated and measured depth alike. In this cafeteria setting, portions of the same food seem to be piled up to similar heights, so a larger area already means more food, and the height adds little that the area does not already say. In addition, our height is measured above the table and therefore also contains the plate, and the estimated depth agrees only moderately with the measured depth (Spearman correlation 0.59). For flatter or more varied dishes, height might matter more.
+
+%-------------------------------------------------------
+\subsection{Why the two best models are strong on different dishes}
+\label{sec:disc_complexity}
+
+M3-R is much better than B1 on dishes with one or two ingredients, while B1 is better on dishes with seven or more ingredients (Figure~\ref{fig:complexity}). For a single ingredient, the gram-based model has an easy task: it sees one mask with a known class and a clear area, and the table does the rest. B1 has to infer the same amount from the whole image without knowing what or where the food is. With many ingredients, the situation changes. M3-R estimates every ingredient separately, and the errors of many small ingredients add up. Small ingredients also have small and irregular masks, are partly hidden by other food, and give the area feature less to work with. B1 looks at the dish as a whole and does not need to split it, so its errors on single ingredients can cancel out. We did not test these explanations directly, but they suggest that combining both models could work better than either one alone.
+
+%-------------------------------------------------------
+\subsection{What the test with SAM masks shows}
+\label{sec:disc_sam}
+
+With automatic masks, the error of all mask-based models roughly doubled. At first glance this means that the gram-based approach only works with human masks. A closer look shows that the problem is not the estimation of the amounts but finding the ingredients. On the dishes where SAM found every ingredient, M3-R was just as accurate as with human masks, even though the SAM masks have different outlines and areas. The model is therefore robust to the exact shape of a mask. The error grows only because ingredients that are not found are simply missing from the sum, and the residual head, which was trained to add oil and sauce, cannot make up for whole missing ingredients.
+
+SAM mostly failed on two kinds of food: food that consists of many small pieces, such as grapes or almonds, where SAM returns single pieces, and food that SAM merged with the plate or with neighbouring ingredients. In both cases the overlap with the human mask falls below our threshold of 0.5. A segmentation model that is trained on food, or a more tolerant matching rule, would likely find more ingredients. Until then, a whole-image model such as B1 is the better choice in a real application, because it does not depend on finding every ingredient. At the same time, the gram-based model offers something B1 cannot: it reports the grams and nutrients of each ingredient, which can be shown to a user and corrected if necessary.
+
+%-------------------------------------------------------
+\subsection{Limitations}
+\label{sec:limitations}
+
+Several limitations should be kept in mind when interpreting these results.
+
+\begin{itemize}
+  \item \textbf{Known ingredient classes.} All mask-based models, including the SAM test, use the ingredient class of the human annotation. A real system would have to recognise the class itself, which would add further errors. In the SAM test, we also discarded SAM masks that did not match any annotated ingredient, which makes the test slightly optimistic.
+  \item \textbf{Number of runs and test dishes.} Only the main models were trained with three seeds; the other ablations were trained once. With 154 test dishes, the groups by number of ingredients and by SAM coverage are small, and the grouping by coverage was chosen after the experiment.
+  \item \textbf{Training protocol.} We used one fixed protocol for all models and did not tune batch size, learning rate or other settings. Because of our limited GPU budget, we also trained for 200 epochs instead of the 300 epochs used by Hand et al.~\cite{hand2026}. Our versions of the two baselines are less accurate than reported in their paper (19.9\,\% for B1 and 23.8\,\% for B2). Possible reasons are the shorter training with a faster learning-rate decay (0.985 instead of 0.99 per epoch), the filtered data, the different validation split and the untuned settings; we did not test which of them matters. In addition, Hand et al.~\cite{hand2026} selected their checkpoints on the same split on which they report their results, which makes their numbers somewhat optimistic, whereas we select on a separate validation split. Our crop does not explain the gap, since B1 and B2 use the original preprocessing of Hand et al.~\cite{hand2026}. The comparison between our own models is fair, because all of them share the same protocol, but absolute numbers are not directly comparable with the paper.
+  \item \textbf{Data.} All images come from the same cafeteria and the same fixed overhead camera, and we removed dishes served in bowls. The importance of the area relies on this fixed camera and would not transfer directly to phone photos. Nutrition5k also contains known errors in images and labels \cite{bianco2025}, and the annotated masks do not cover the full dish, which limits the accuracy that any mask-based model can reach.
+\end{itemize}
