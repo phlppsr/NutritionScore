@@ -36,6 +36,7 @@ features/         precomputed height features (heights_da2.csv, heights_rs.csv) 
 splits/           train / val / test dish IDs (777 / 86 / 154)
 exclude-labels/   dishes removed by the container filter (bowls, cups, ...)
 results/          config, training log, metrics and per-dish predictions of every run (no weights)
+weights/          trained weights for the demo (not in git, see Trained weights)
 demo/             demo notebook (our presentation) and its helper code
 report/           LaTeX source of the report (IEEE template)
 tests/            sanity checks
@@ -82,15 +83,15 @@ The splits in `splits/` are already part of the repository (`scripts/make_splits
 
 ## Trained weights
 
-The weights (`best.pt`, about 180 MB each) are too large for GitHub and Canvas. They are available here:
-**TODO: link (e.g. GitHub Release of this repository)**
+The weights (about 180 MB each) are too large for the repository and Canvas. Download them here:
+**TODO: link (GitHub Release of this repository)**
 
-| Model | File | Place it at |
-|---|---|---|
-| B1, seed 42 | `b1_seed42_best.pt` | `outputs/b1/seed42/best.pt` |
-| M3-R, seed 42 (final model) | `m3r_seed42_best.pt` | `outputs/m3r/seed42/best.pt` |
+| Model | File |
+|---|---|
+| B1, seed 42 (baseline) | `b1_seed42_best.pt` |
+| M3-R, seed 42 (final model) | `m3r_seed42_best.pt` |
 
-Copy the matching config next to it: `results/<model>/seed42/config.yaml` → `outputs/<model>/seed42/config.yaml`.
+Put both files into the folder `weights/`. The matching configs are already in `results/<model>/seed42/config.yaml`.
 
 ## Demo (presentation)
 
@@ -98,7 +99,7 @@ Copy the matching config next to it: `results/<model>/seed42/config.yaml` → `o
 models running live on test dishes (human masks and automatic SAM masks), the results and the conclusions.
 The helper code is in `demo/demo_utils.py`. It runs on the CPU (a few seconds per dish).
 
-Needed: the data (see *Data*), the two weight files (see *Trained weights*) and Jupyter:
+Needed: the data (see *Data*), the two weight files in `weights/` (see *Trained weights*) and Jupyter:
 
 ```bash
 pip install notebook matplotlib
@@ -110,9 +111,13 @@ jupyter notebook demo.ipynb          # then: Kernel -> Restart & Run All
 
 All commands are run from the repository root.
 
-**Evaluate the trained weights** (writes `eval_per_dish.csv` and `metrics.json` into the run folder):
+**Evaluate the trained weights** (writes `eval_per_dish.csv` and `metrics.json` into the run folder). The evaluation
+expects a run folder with `config.yaml` and `best.pt`, so copy them there first:
 
 ```bash
+mkdir -p outputs/m3r/seed42
+cp results/m3r/seed42/config.yaml outputs/m3r/seed42/
+cp weights/m3r_seed42_best.pt outputs/m3r/seed42/best.pt
 python -m src.evaluate --run outputs/m3r/seed42                              # human masks
 python -m src.evaluate --run outputs/m3r/seed42 --mask-dir features/sam      # automatic SAM masks
 python -m src.evaluate --run outputs/b1/seed42

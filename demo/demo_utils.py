@@ -1,6 +1,7 @@
 """Helper functions for the demo notebook (demo/demo.ipynb).
 
-The demo uses two trained models (seed 42), both stored in outputs/<model>/seed42/:
+The demo uses two trained models (seed 42). The weights are in weights/<model>_seed42_best.pt
+(download: see README), the configs in results/<model>/seed42/config.yaml:
     M3-R  final model: grams per ingredient x nutrient table + residual head
     B1    baseline: the five dish values directly from the whole image
 """
@@ -28,12 +29,12 @@ COLORS = ["red", "deepskyblue", "gold", "limegreen", "magenta", "darkorange", "c
 
 
 def load_model(name):
-    """Loads config.yaml and best.pt from outputs/<name>/seed42 (on the CPU)."""
-    run_dir = ROOT / "outputs" / name / "seed42"
-    with open(run_dir / "config.yaml") as f:
+    """Loads the config and the weights of one model (seed 42) on the CPU."""
+    with open(ROOT / "results" / name / "seed42" / "config.yaml") as f:
         cfg = yaml.safe_load(f)
     model = build_model(cfg, pretrained=False)
-    model.load_state_dict(torch.load(run_dir / "best.pt", map_location="cpu"))
+    weights = ROOT / "weights" / f"{name}_seed42_best.pt"
+    model.load_state_dict(torch.load(weights, map_location="cpu"))
     model.eval()
     return model
 
