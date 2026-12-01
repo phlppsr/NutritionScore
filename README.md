@@ -84,12 +84,12 @@ The splits in `splits/` are already part of the repository (`scripts/make_splits
 ## Trained weights
 
 The weights (about 180 MB each) are too large for the repository and Canvas. Download them here:
-**TODO: link (GitHub Release of this repository)**
+**https://github.com/phlppsr/NutritionScore/releases/tag/v1.0**
 
 | Model | File |
 |---|---|
-| B1, seed 42 (baseline) | `b1_seed42_best.pt` |
-| M3-R, seed 42 (final model) | `m3r_seed42_best.pt` |
+| B1, seed 42 (baseline) | [`b1_seed42_best.pt`](https://github.com/phlppsr/NutritionScore/releases/download/v1.0/b1_seed42_best.pt) |
+| M3-R, seed 42 (final model) | [`m3r_seed42_best.pt`](https://github.com/phlppsr/NutritionScore/releases/download/v1.0/m3r_seed42_best.pt) |
 
 Put both files into the folder `weights/`. The matching configs are already in `results/<model>/seed42/config.yaml`.
 
