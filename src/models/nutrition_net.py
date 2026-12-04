@@ -1,4 +1,8 @@
-"""Full model: backbone + head. B1 (whole image -> 5 dish values) and B2 (one cutout per ingredient)."""
+"""The networks of all models (backbone + head):
+    NutritionNet    B1 (whole image -> 5 dish values) and B2 (one cutout per ingredient)
+    MaskPoolingNet  M1 (mask pooling on the whole-image feature map -> 5 values per ingredient)
+    GramNet         M2-M4 (grams per ingredient x nutrient table, optional area, residual head, height)
+"""
 
 from pathlib import Path
 

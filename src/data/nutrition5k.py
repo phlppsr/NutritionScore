@@ -1,7 +1,12 @@
+"""Dish-level ground truth, the list of usable dishes and the train / val / test splits."""
+
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from pathlib import Path
+
 from src.data.masks import TARGET_COLUMNS
+
 
 def load_dish_targets(data_root: Path) -> dict[str, np.ndarray]:
     """Reads hand_annotations/data/dish_nutrition.csv and returns {dish_id: array of 5 floats}.
@@ -18,9 +23,9 @@ def load_dish_targets(data_root: Path) -> dict[str, np.ndarray]:
     needed = {"dish_id", "mass", "calories", "fat", "carb", "protein"}
 
     missing = needed - set(df.columns)
-    if missing: 
+    if missing:
         raise ValueError(f"There are missing columns in the csv: {missing}")
-    # 5. loop over the rows, put the 5 values into one float32 array per dish
+    # one float32 array with the 5 values per dish
     dishes = {}
     for _, dish in df.iterrows():
         dish_values = []
@@ -32,7 +37,7 @@ def load_dish_targets(data_root: Path) -> dict[str, np.ndarray]:
 
 
 def load_index(data_root: Path) -> pd.DataFrame:
-    """read subset_filtered.csv, just keep == 1, sorted by dish_id"""
+    """Reads subset_filtered.csv and keeps the usable dishes (keep == 1), sorted by dish_id."""
 
     data_root = Path(data_root)
     csv_path = data_root / "subset_filtered.csv"
@@ -41,9 +46,6 @@ def load_index(data_root: Path) -> pd.DataFrame:
         raise FileNotFoundError(f"Not found: {csv_path}")
 
     df = pd.read_csv(csv_path, dtype={'dish_id': str})
-    # print(df.dtypes)
-    # print(df.head())
-
     needed = {"dish_id", "split", "local_image_dir", "keep"}
     missing = needed - set(df.columns)
     if missing:
@@ -54,25 +56,26 @@ def load_index(data_root: Path) -> pd.DataFrame:
     filter_df = df["keep"] == 1
     selected = df[filter_df].copy()
     selected = selected.sort_values("dish_id").reset_index(drop=True)
-    #print(len(selected)) # has to be 1017
+    # 1017 dishes after the container filter
 
     return selected
 
 
 def make_val_split(index: pd.DataFrame, val_frac: float, seed: int) -> dict[str, list[str]]:
-    """returns {"train": [...], "val": [...], "test": [...]} with dish_ids"""
+    """Splits off a random val_frac of the official train split as validation set.
+    Returns {"train": [...], "val": [...], "test": [...]} with sorted dish IDs."""
 
     if val_frac <= 0.0 or val_frac >= 1.0:
-        raise ValueError("val_frac should be picked correctly (0 < val_frac < 1)")
+        raise ValueError("val_frac must be between 0 and 1")
 
     rng = np.random.default_rng(seed)
-    
+
     train_data = index.loc[index["split"] == "train", "dish_id"].to_numpy()
     test_data = index.loc[index["split"] == "test", "dish_id"].to_numpy()
 
     amount_train_data = len(train_data)
     order = rng.permutation(amount_train_data)
-    
+
     amount_val = int(np.floor(amount_train_data * val_frac))
     val_pos = order[:amount_val]
     train_pos = order [amount_val:]
@@ -94,7 +97,7 @@ def make_val_split(index: pd.DataFrame, val_frac: float, seed: int) -> dict[str,
 
 
 def save_split_ids(splits: dict[str, list[str]], out_dir: Path) -> None:
-    """Save a txt for each split, one dish_id per row"""
+    """Writes <out_dir>/<split>.txt for every split, one dish ID per line."""
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -108,13 +111,13 @@ def save_split_ids(splits: dict[str, list[str]], out_dir: Path) -> None:
 
 
 def load_split_ids(out_dir: Path, name: str) -> list[str]:
-    """Read the txts of file splits"""
+    """Reads <out_dir>/<name>.txt -> list of dish IDs."""
 
     out_dir = Path(out_dir)
     file_path = out_dir / f"{name}.txt"
 
     if not file_path.exists():
-        raise FileNotFoundError(f"Trying to load the ids. The file does not exist: {file_path}")
+        raise FileNotFoundError(f"Split file not found: {file_path}")
 
     result = []
 
@@ -127,10 +130,8 @@ def load_split_ids(out_dir: Path, name: str) -> list[str]:
     return result
 
 
-if __name__ == '__main__':
-    ROOT = Path(__file__).resolve().parents[2]   # data -> src -> Repo-Root
-    df = load_index(ROOT / "data")
-    data_dict = make_val_split(df, 0.1, 42)
-
-    save_split_ids(data_dict, "./Splits")
-    print(load_split_ids("./Splits", "train"))
+if __name__ == "__main__":
+    # quick check (the split files themselves are written by scripts/make_splits.py)
+    ROOT = Path(__file__).resolve().parents[2]   # data -> src -> repo root
+    splits = make_val_split(load_index(ROOT / "data"), 0.1, 42)
+    print({name: len(ids) for name, ids in splits.items()})   # expect train 777, val 86, test 154

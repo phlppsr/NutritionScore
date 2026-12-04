@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
-"""
-Zwei Schritte:
+"""Removes dishes served in bowls, cups and other containers, where the food is hidden.
 
-  1) survey  - berechnet pro Gericht eine einfache Hoehen-Kennzahl aus der Tiefe,
-               erzeugt Vorschaubilder (RGB + Hoehenkarte) und eine Webseite
-               <data>/container_survey/review.html, auf der du Gerichte anklickst,
-               die rausfliegen sollen (Schuesseln, Schalen, ...). Sortiert nach der
-               Kennzahl (hoechste zuerst) - die Schuesseln stehen also meist vorne.
-               Button "Export" laedt excluded.csv herunter.
+Two steps:
+  1) survey  computes a simple height measure per dish from the depth map, writes preview images
+             (RGB + height map) and a web page <data>/container_survey/review.html.
+             On the page, click the dishes to remove (sorted by height, so containers come first),
+             then "Export" downloads excluded.csv.
+  2) apply   reads excluded.csv and writes <data>/subset_filtered.csv
+             (subset_manifest.csv + columns container_excluded and keep).
+             No image files are deleted; the rest of the code only uses rows with keep == 1.
 
-  2) apply   - liest excluded.csv und schreibt <data>/subset_filtered.csv
-               (= subset_manifest.csv + Spalten container_excluded, keep).
-               Es werden KEINE Bild-Dateien geloescht; nachgelagerter Code nutzt nur keep == 1.
-
-Aufruf (aus dem Ordner scripts, Daten in ..\\data):
-  python container_filter.py survey --data ..\\data
-  (review.html per Doppelklick im Browser oeffnen, anklicken, "Export", Datei nach
-   <data>\\container_survey\\excluded.csv verschieben)
-  python container_filter.py apply --data ..\\data
-
-Braucht: numpy, pillow   (pip install numpy pillow)
+Usage (from the repo root):
+  python scripts/container_filter.py survey --data data
+  python scripts/container_filter.py apply --data data --excluded exclude-labels/excluded.csv
 """
 import argparse
 import csv
@@ -31,12 +24,12 @@ import numpy as np
 from PIL import Image
 
 THUMB_W, THUMB_H = 224, 168
-DEPTH_CLIP = 2000          # Anzeige der Hoehenkarte: 0 .. 20 cm ueber dem Tisch (Einheit: 1e-4 m)
-UNITS_PER_MM = 10.0        # Nutrition5k-README: 10.000 Einheiten = 1 m  =>  10 Einheiten = 1 mm
+DEPTH_CLIP = 2000          # height map preview: 0 .. 20 cm above the table (unit: 1e-4 m)
+UNITS_PER_MM = 10.0        # Nutrition5k README: 10,000 units = 1 m  ->  10 units = 1 mm
 
 
 def die(msg):
-    print(f"\nFEHLER: {msg}", file=sys.stderr)
+    print(f"\nERROR: {msg}", file=sys.stderr)
     sys.exit(1)
 
 
@@ -46,12 +39,12 @@ def read_depth(path):
 
 
 def border_mode(d, w=20):
-    """Haeufigster Tiefenwert im Bildrand-Streifen = Schaetzung der Tischtiefe."""
+    """Most frequent depth value along the image border = estimate of the table depth."""
     strip = np.concatenate([d[:w].ravel(), d[-w:].ravel(), d[:, :w].ravel(), d[:, -w:].ravel()])
     strip = strip[strip > 0]
     if strip.size == 0:
         return float("nan")
-    hist = np.bincount((strip // 20).astype(np.int64))      # Bins zu 20 Einheiten = 2 mm
+    hist = np.bincount((strip // 20).astype(np.int64))      # bins of 20 units = 2 mm
     return float(hist.argmax() * 20 + 10)
 
 
@@ -59,7 +52,7 @@ def load_dishes(data):
     manifest = data / "subset_manifest.csv"
     root = data / "nutrition5k" / "imagery" / "realsense_overhead"
     if not manifest.exists():
-        die(f"{manifest} fehlt - erst download_data.py laufen lassen.")
+        die(f"{manifest} is missing - run download_data.py first.")
     dishes = []
     with open(manifest, newline="", encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -68,7 +61,7 @@ def load_dishes(data):
                 if (d / "rgb.png").is_file() and (d / "depth_raw.png").is_file():
                     dishes.append((r["dish_id"], r["split"], d))
     if not dishes:
-        die("Keine Gerichte mit Bild gefunden.")
+        die("No dishes with an image found.")
     return dishes
 
 
@@ -76,7 +69,7 @@ def survey(data):
     dishes = load_dishes(data)
     out = data / "container_survey"
     (out / "thumbs").mkdir(parents=True, exist_ok=True)
-    print(f"Pass 1/2: Tiefe lesen ({len(dishes)} Gerichte)")
+    print(f"Pass 1/2: reading the depth maps ({len(dishes)} dishes)")
     feats = {}
     small = {}
     for i, (dish, split, d) in enumerate(dishes, 1):
@@ -95,14 +88,14 @@ def survey(data):
     modes = modes[~np.isnan(modes)]
     table = float(np.median(modes))
     q1, q3 = np.percentile(modes, [25, 75])
-    print(f"\nTischtiefe (Median der Randwerte): {table:.0f} Einheiten = {table / UNITS_PER_MM:.0f} mm")
-    print(f"Streuung der Randwerte (IQR): {(q3 - q1) / UNITS_PER_MM:.1f} mm  "
-          f"-> {'Kamera wirkt fest, Annahme plausibel' if (q3 - q1) / UNITS_PER_MM < 10 else 'ACHTUNG: Randwerte streuen, Kennzahl mit Vorsicht lesen'}")
+    print(f"\nTable depth (median of the border values): {table:.0f} units = {table / UNITS_PER_MM:.0f} mm")
+    print(f"Spread of the border values (IQR): {(q3 - q1) / UNITS_PER_MM:.1f} mm  "
+          f"-> {'camera height looks fixed' if (q3 - q1) / UNITS_PER_MM < 10 else 'WARNING: border values vary, read the height measure with care'}")
 
     for f in feats.values():
         f["h_max_mm"] = (table - f["p1"]) / UNITS_PER_MM if not np.isnan(f["p1"]) else float("nan")
 
-    print("Pass 2/2: Vorschaubilder")
+    print("Pass 2/2: preview images")
     for i, (dish, split, d) in enumerate(dishes, 1):
         rgb = Image.open(d / "rgb.png").convert("RGB").resize((THUMB_W, THUMB_H))
         h = np.clip(table - small[dish], 0, DEPTH_CLIP)
@@ -126,8 +119,8 @@ def survey(data):
     cards = [{"id": r["dish_id"], "split": r["split"],
               "h": None if np.isnan(r["h_max_mm"]) else round(r["h_max_mm"])} for r in rows]
     (out / "review.html").write_text(HTML.replace("__DATA__", json.dumps(cards)), encoding="utf-8")
-    print(f"\nFertig. Oeffne im Browser:\n  {out / 'review.html'}")
-    print("Klicke Schuesseln/Schalen an, dann 'Export' und verschiebe excluded.csv nach")
+    print(f"\nDone. Open in the browser:\n  {out / 'review.html'}")
+    print("Click the containers, then 'Export', and move excluded.csv to")
     print(f"  {out}")
 
 
@@ -136,9 +129,9 @@ def apply(data, excluded_path):
     manifest = data / "subset_manifest.csv"
     excluded_path = Path(excluded_path) if excluded_path else data / "container_survey" / "excluded.csv"
     if not manifest.exists():
-        die(f"{manifest} fehlt.")
+        die(f"{manifest} is missing.")
     if not excluded_path.exists():
-        die(f"{excluded_path} fehlt - im review.html 'Export' druecken und die Datei dorthin verschieben.")
+        die(f"{excluded_path} is missing - press 'Export' in review.html and move the file there.")
     with open(excluded_path, newline="", encoding="utf-8") as f:
         excl = {ln[0].strip() for ln in csv.reader(f)
                 if ln and ln[0].strip().startswith("dish_") and ln[0].strip() != "dish_id"}
@@ -149,34 +142,34 @@ def apply(data, excluded_path):
     ids = {r["dish_id"] for r in rows}
     unknown = excl - ids
     if unknown:
-        print(f"WARNUNG: {len(unknown)} IDs aus excluded.csv sind nicht im Manifest, z. B. {sorted(unknown)[:3]}")
+        print(f"WARNING: {len(unknown)} IDs in excluded.csv are not in the manifest, e.g. {sorted(unknown)[:3]}")
     fields = [c for c in fields if c not in ("container_excluded", "keep")] + ["container_excluded", "keep"]
     counts = {}
     for r in rows:
         r["container_excluded"] = int(r["dish_id"] in excl)
         r["keep"] = int(bool(r.get("local_image_dir")) and not r["container_excluded"])
-        c = counts.setdefault(r["split"], dict(alle=0, mit_bild=0, ausgeschlossen=0, keep=0))
-        c["alle"] += 1
-        c["mit_bild"] += int(bool(r.get("local_image_dir")))
-        c["ausgeschlossen"] += r["container_excluded"]
+        c = counts.setdefault(r["split"], dict(total=0, with_image=0, excluded=0, keep=0))
+        c["total"] += 1
+        c["with_image"] += int(bool(r.get("local_image_dir")))
+        c["excluded"] += r["container_excluded"]
         c["keep"] += r["keep"]
     out = data / "subset_filtered.csv"
     with open(out, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
-    print(f"Geschrieben: {out}")
+    print(f"Written: {out}")
     for s, c in sorted(counts.items()):
-        print(f"  {s:5s} alle {c['alle']:4d} | mit Bild {c['mit_bild']:4d} | "
-              f"ausgeschlossen {c['ausgeschlossen']:3d} | keep {c['keep']:4d}")
-    print(f"  gesamt keep: {sum(c['keep'] for c in counts.values())}")
+        print(f"  {s:5s} total {c['total']:4d} | with image {c['with_image']:4d} | "
+              f"excluded {c['excluded']:3d} | keep {c['keep']:4d}")
+    print(f"  keep in total: {sum(c['keep'] for c in counts.values())}")
 
 
 # ------------------------------------------------------------------ HTML
 HTML = r"""<!doctype html>
-<html lang="de"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gefäß-Review</title>
+<title>Container review</title>
 <style>
 :root{--bg:#fafaf7;--fg:#1d1d1b;--mut:#6b6b66;--card:#fff;--line:#d9d8d2;--acc:#c0392b}
 @media(prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe6;--mut:#9a9992;--card:#222220;--line:#3a3a37;--acc:#ff6b5b}}
@@ -194,11 +187,11 @@ button:hover{border-color:var(--fg)}
 @media(max-width:520px){#grid{grid-template-columns:1fr;padding:12px 16px}}
 </style></head><body>
 <header>
-  <b>Gefäß-Review</b>
+  <b>Container review</b>
   <span id="cnt" class="mut"></span>
-  <button id="only">Nur markierte</button>
+  <button id="only">Marked only</button>
   <button id="exp">Export excluded.csv</button>
-  <span class="mut">Klick = ausschließen · links RGB, rechts Höhe über Tisch · sortiert nach Höhe ↓</span>
+  <span class="mut">click = exclude · left RGB, right height above table · sorted by height ↓</span>
 </header>
 <div id="grid"></div>
 <script>
@@ -210,7 +203,7 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify([...marked])); 
 const grid = document.getElementById("grid"), cnt = document.getElementById("cnt");
 let onlyMarked = false;
 function refresh() {
-  cnt.textContent = marked.size + " von " + DATA.length + " markiert";
+  cnt.textContent = marked.size + " of " + DATA.length + " marked";
   for (const el of grid.children) {
     const on = marked.has(el.dataset.id);
     el.classList.toggle("on", on);
@@ -227,7 +220,7 @@ DATA.forEach((d, i) => {
   grid.appendChild(el);
 });
 document.getElementById("only").onclick = e => {
-  onlyMarked = !onlyMarked; e.target.textContent = onlyMarked ? "Alle zeigen" : "Nur markierte"; refresh();
+  onlyMarked = !onlyMarked; e.target.textContent = onlyMarked ? "Show all" : "Marked only"; refresh();
 };
 document.getElementById("exp").onclick = () => {
   const ids = DATA.map(d => d.id).filter(id => marked.has(id));
@@ -243,11 +236,11 @@ refresh();
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("survey", help="Kennzahlen, Vorschaubilder und review.html erzeugen")
-    s.add_argument("--data", default="data", help="Ordner, in dem download_data.py die Daten abgelegt hat")
-    a = sub.add_parser("apply", help="excluded.csv anwenden -> subset_filtered.csv")
+    s = sub.add_parser("survey", help="height measure, preview images and review.html")
+    s.add_argument("--data", default="data", help="folder with the data from download_data.py")
+    a = sub.add_parser("apply", help="apply excluded.csv -> subset_filtered.csv")
     a.add_argument("--data", default="data")
-    a.add_argument("--excluded", help="Pfad zu excluded.csv (Standard: <data>/container_survey/excluded.csv)")
+    a.add_argument("--excluded", help="path to excluded.csv (default: <data>/container_survey/excluded.csv)")
     args = ap.parse_args()
     data = Path(args.data).resolve()
     if args.cmd == "survey":

@@ -1,4 +1,4 @@
-"""Loss functions (torch): normalized MAE on dish level and on ingredient level."""
+"""Loss functions: normalized MAE on dish and ingredient level (B1, B2, M1), gram loss (M2-M4), residual loss (M3-R)."""
 
 import torch
 
@@ -16,7 +16,7 @@ def normalized_mae(pred, gt, valid):
     gt_per_nutrient = gt.sum(dim=0)
     normed_mae = err_per_nutrient / (gt_per_nutrient + EPS)
     return normed_mae.sum()
-    
+
 
 def dish_loss(pred_dish, y_dish):
     """B1: pred_dish, y_dish: [B, 5]. Every dish counts."""
@@ -32,10 +32,10 @@ def sum_per_class(pred_ingr, cls_index, mask_valid, num_slots):
     pred_ingr = pred_ingr * mask_valid.unsqueeze(-1)
 
     batches = pred_ingr.shape[0]
-    per_dish = [] 
-    for b in range(batches): 
+    per_dish = []
+    for b in range(batches):
         zeros = torch.zeros(num_slots, 5, device=pred_ingr.device, dtype=pred_ingr.dtype)
-        summed = zeros.index_add(0, cls_index[b], pred_ingr[b]) 
+        summed = zeros.index_add(0, cls_index[b], pred_ingr[b])
         per_dish.append(summed)
 
     return torch.stack(per_dish)
@@ -49,7 +49,7 @@ def ingredient_loss(pred_ingr, batch):
     gt_cls_flat = batch["y_cls"].reshape(-1, 5)
     cls_has_gt_flat = batch["cls_has_gt"].reshape(-1)
     return normalized_mae(pred_cls_flat, gt_cls_flat, cls_has_gt_flat)
-    
+
 
 
 def gram_loss(pred_ingr, batch):

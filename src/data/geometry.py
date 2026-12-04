@@ -1,4 +1,4 @@
-"""Geometry features per ingredient: area (M3). Later: height from depth (M4), plane fit.
+"""Geometry features per ingredient: area (M3) and height above the table from a depth map (M4).
 
 area_frac = number of mask pixels / number of pixels of the cropped image (480 x 480).
 The network gets  log(area_frac + AREA_EPS), standardized with the mean / std of the TRAIN split.
@@ -14,7 +14,7 @@ AREA_EPS = 1e-4          # keeps log() finite for (tiny) masks
 
 
 def log_area(area_frac):
-    """area_frac (numpy array or torch tensor) -> log(area_frac + AREA_EPS)"""
+    """area_frac (numpy array or torch tensor) -> log(area_frac + AREA_EPS)."""
     if isinstance(area_frac, np.ndarray):
         return np.log(area_frac + AREA_EPS)
     import torch
@@ -50,29 +50,29 @@ def fit_table_plane(depth, background, n_iter=200, rel_threshold=0.02, n_sample=
 
     idx = rng.choice(len(xs), size=min(n_sample, len(xs)), replace=False)
     xs, ys, zs = xs[idx], ys[idx], zs[idx]
-    xs = xs.astype(np.float64)  
+    xs = xs.astype(np.float64)
     ys = ys.astype(np.float64)
     zs = zs.astype(np.float64)
     thresh = rel_threshold * np.median(zs)
 
     best_count = 0
-    best_inliers = None 
+    best_inliers = None
     for _ in range(n_iter):
-        indices = rng.choice(len(xs), size=3, replace=False) 
+        indices = rng.choice(len(xs), size=3, replace=False)
         A = np.column_stack([xs[indices], ys[indices], np.ones(3)])
         z = zs[indices]
         try:
-            a, b, c = np.linalg.solve(A, z) 
+            a, b, c = np.linalg.solve(A, z)
         except np.linalg.LinAlgError:
-            continue 
+            continue
 
         residual = np.abs(a * xs + b * ys + c - zs)
-        inliers = residual < thresh 
+        inliers = residual < thresh
         count = int(inliers.sum())
 
         if count > best_count:
             best_count = count
-            best_inliers = inliers 
+            best_inliers = inliers
 
     if best_inliers is None:
         raise ValueError("RANSAC found no plane (all samples were degenerate)")
@@ -92,11 +92,11 @@ def relative_height(depth, plane):
     a, b, c = plane
     depth = depth.astype(np.float64)
     xs, ys = np.meshgrid(np.arange(depth.shape[1]), np.arange(depth.shape[0]))
-    z_table = a * xs + b * ys + c 
+    z_table = a * xs + b * ys + c
 
     h_rel = (z_table - depth) / z_table
-    h_rel = np.maximum(h_rel, 0.0) 
-    h_rel[depth == 0] = np.nan 
+    h_rel = np.maximum(h_rel, 0.0)
+    h_rel[depth == 0] = np.nan
     return h_rel.astype(np.float32)
 
 
@@ -105,13 +105,13 @@ def height_features(h_rel, single_masks):
     -> [K, 2] float32: h_mean, h_p90 per mask (nan pixels are ignored)"""
     features = []
     for mask in single_masks:
-        values = h_rel[mask] 
-        values = values[~np.isnan(values)]     
+        values = h_rel[mask]
+        values = values[~np.isnan(values)]
         if len(values) == 0:
-            features.append([0.0, 0.0]) 
+            features.append([0.0, 0.0])
         else:
             features.append([np.mean(values), np.percentile(values, 90)])
-    return np.array(features, dtype=np.float32) 
+    return np.array(features, dtype=np.float32)
 
 
 # ---------------------------------------------------------------------------------------------

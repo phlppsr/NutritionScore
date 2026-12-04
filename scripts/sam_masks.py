@@ -1,4 +1,14 @@
-"""Generate full-resolution ingredient label PNGs with oracle class assignment."""
+"""Automatic ingredient masks from the Segment Anything Model (SAM) for the realistic test.
+
+SAM generates candidate masks for every image. Each annotated ingredient gets at most one SAM mask
+(greedy one-to-one matching, IoU >= --iou-thr) and keeps its annotated class (oracle class).
+The result is saved as label PNGs in the same format as the masks of Hand et al., plus matching.csv
+and dishes.csv with the statistics.
+
+Usage (from the repo root):
+    python -m scripts.sam_masks --split test --source sam --checkpoint sam_vit_h_4b8939.pth --out features/sam
+    python -m scripts.sam_masks --split test --source gt --out features/sam_gtcheck     # self-test with the human masks
+"""
 import argparse
 import time
 from pathlib import Path

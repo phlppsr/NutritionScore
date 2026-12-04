@@ -4,9 +4,9 @@ Output: data/depth_da2/<dish_id>.npy, float16, [480, 640], depth in METERS
 (same size and orientation as rgb.png and depth_raw.png, so crop.py cuts it like image and masks).
 Dishes that already have a file are skipped, so the script can be stopped and started again.
 
-run from the repo root:
-    python -m src.data.depth --limit 5 (test: first 5 dishes)
-    python -m src.data.depth 
+Usage (from the repo root):
+    python -m src.data.depth --limit 5      (test: first 5 dishes)
+    python -m src.data.depth
 """
 
 import argparse
@@ -78,7 +78,7 @@ def main():
         image_path = data_root / "nutrition5k" / "imagery" / "realsense_overhead" / dish_id / "rgb.png"
         pil_image = Image.open(image_path).convert("RGB")
         depth = estimate_depth(model, processor, pil_image, device)
-        np.save(out_path, depth.astype(np.float16)) 
+        np.save(out_path, depth.astype(np.float16))
         n_done += 1
 
         if n_done % 50 == 0 or args.limit is not None:

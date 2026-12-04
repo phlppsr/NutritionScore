@@ -1,4 +1,4 @@
-"""Training loop (B1 for now). Works on CPU and GPU, the device is picked automatically.
+"""Training loop for all models (the model is chosen in the config). Runs on GPU or CPU.
 
 Usage (from the repo root):
     python -m src.train --config configs/b1.yaml
@@ -23,7 +23,7 @@ from src.data.dataset import NutritionDataset, collate_fn
 from src.losses import dish_loss, ingredient_loss, m2_loss, m3r_loss
 from src.models.nutrition_net import build_model
 
-ROOT = Path(__file__).resolve().parents[1] 
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def set_seed(seed):
@@ -57,7 +57,7 @@ def make_loaders(cfg, device):
         train_ds.augment = False
         val_ds.ids = train_ds.ids
 
-    pin_memory = device.type == "cuda" 
+    pin_memory = device.type == "cuda"
 
     train_loader = DataLoader(train_ds, batch_size=cfg["batch_size"], shuffle=True,
                               num_workers=cfg["num_workers"], pin_memory=pin_memory,
@@ -133,7 +133,7 @@ def run_epoch(model, loader, cfg, device, optimizer=None, scaler=None, use_amp=F
 
         if training:
             optimizer.zero_grad()
-            scaler.scale(loss).backward()  
+            scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
 

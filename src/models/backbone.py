@@ -27,7 +27,7 @@ class Backbone(nn.Module):
         )
 
         # children() = conv1, bn1, relu, maxpool, layer1..4, avgpool, fc
-        # drop the last two avgpool + fc 
+        # drop the last two avgpool + fc
         self.body = nn.Sequential(*list(resnet.children())[:-2])
 
         self.out_channels = 2048

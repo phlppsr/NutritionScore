@@ -7,9 +7,9 @@ Two depth sources:
 
 Output: features/heights_<source>.csv, one row per mask:
     dish_id, label_value, h_mean, h_p90, inlier_share
-The folder features/ is NOT inside data/, so the csv goes into the code zip and reaches Kaggle.
+The folder features/ is not inside data/, so the CSV files are part of the repository.
 
-run from the repo root:
+Usage (from the repo root):
     python -m src.data.heights --source da2 --limit 5      (test)
     python -m src.data.heights --source da2
     python -m src.data.heights --source rs
@@ -42,7 +42,7 @@ def load_depth(data_root, dish_id, source):
 
 
 def dish_rows(data_root, dish_id, ingredients, source):
-    """All masks of ONE dish -> list of dicts (one dict = one later csv row).
+    """All masks of ONE dish -> list of dicts (one dict = one row of the CSV).
     ingredients = get_dish_ingredients(...) of this dish (sorted by label_value)."""
     label_mask = load_mask(data_root, dish_id) # [480, 640], 0 = background
     background = label_mask == 0
@@ -80,7 +80,7 @@ def main():
     out_dir.mkdir(exist_ok=True)
     out_path = out_dir / f"heights_{args.source}.csv"
     if args.limit is not None:
-        out_path = out_dir / f"heights_{args.source}_test.csv" 
+        out_path = out_dir / f"heights_{args.source}_test.csv"
 
     ingredient_table = load_ingredient_table(data_root)
     dish_ids = all_dish_ids(ROOT / "splits")

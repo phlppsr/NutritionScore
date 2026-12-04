@@ -33,7 +33,7 @@ class NutritionDataset(Dataset):
     """One item per dish. Returns a dict of tensors (see __getitem__).
 
     preproc = "crop": cut the left 25 % away (480 x 480), scale evenly to image_size.
-                      Image, masks (and later depth) are cut the same way. Used by B1-s, M1-M4.
+                      Image and masks are cut the same way. Used by B1-s, M1-M4.
     preproc = "hand": preprocessing of Hand et al. (B1, B2). The augmentation is part of it:
                       train = horizontal flip + RandomResizedCrop, eval = Resize + CenterCrop.
                       The masks are NOT cut to fit the image in this mode -> only for models that
@@ -132,19 +132,18 @@ class NutritionDataset(Dataset):
     def _augment(self, image, masks):
         """Random flips (image and masks together) and color jitter (image only, values 0..1).
         Returns image, masks."""
-        # 1. coin flip for a horizontal flip -> if True: flip image and masks along the last dim
+        # horizontal flip (image and masks together)
         if random.random() < 0.5:
             image = image.flip(-1)
             masks = masks.flip(-1)
-        # 2. coin flip for a vertical flip -> if True: flip image and masks along the second last dim
+        # vertical flip (image and masks together)
         if random.random() < 0.5:
             image = image.flip(-2)
             masks = masks.flip(-2)
-        # 3. color jitter on the image only: brightness, contrast, saturation
+        # color jitter on the image only: brightness, contrast, saturation
         image = F.adjust_brightness(image, random.uniform(1 - JITTER, 1 + JITTER))
         image = F.adjust_contrast(image, random.uniform(1 - JITTER, 1 + JITTER))
         image = F.adjust_saturation(image, random.uniform(1 - JITTER, 1 + JITTER))
-        # 4. return image, masks
         return image, masks
 
 
@@ -244,7 +243,7 @@ def collate_fn(batch):
     dish_id      list of B strings
     crops        [B, K_max, 3, 384, 384] float32   only if the items have crops (B2), padding = 0
 
-    Careful later: the padding of cls_index is 0, so multiply the predictions with
+    Note: the padding of cls_index is 0, so multiply the predictions with
     mask_valid BEFORE they are summed up per class slot, otherwise the padding is added to slot 0.
     """
     batch_size = len(batch)

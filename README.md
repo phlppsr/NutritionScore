@@ -2,7 +2,6 @@
 
 **Weighing the Ingredients: Ingredient-Level Gram Estimation for Nutrient Prediction from Overhead Food Images**
 
-Final project for **CAP 5410 – Advanced Computer Vision**, Florida Polytechnic University (Fall 2026), project type A.
 Authors: Philipp Schäfer, Johannes Böhme.
 
 The network estimates the weight in grams of every ingredient on an overhead image of a dish (Nutrition5k), and the
@@ -31,7 +30,7 @@ src/              data loading, models, losses, metrics, training (train.py) and
   data/           dataset, masks, nutrient table, crop, depth (Depth Anything V2) and height features
   models/         backbone, mask pooling, heads, GramNet
 scripts/          data download, container filter, splits, SAM masks, result aggregation
-analysis/         oracle, depth validation, overlay check, SAM report, qualitative figure
+analysis/         oracle, overlay check, SAM report, qualitative figure
 features/         precomputed height features (heights_da2.csv, heights_rs.csv) and SAM masks (features/sam/)
 splits/           train / val / test dish IDs (777 / 86 / 154)
 exclude-labels/   dishes removed by the container filter (bowls, cups, ...)
@@ -39,8 +38,8 @@ results/          config, training log, metrics and per-dish predictions of ever
 weights/          trained weights for the demo (not in git, see Trained weights)
 demo/             demo notebook (our presentation) and its helper code
 report/           LaTeX source of the report (IEEE template)
-tests/            sanity checks
-docs/             plan and results of the SAM test
+tests/            unit tests (SAM mask matching)
+docs/             verification and results of the SAM test
 ```
 
 ## Requirements
@@ -83,7 +82,7 @@ The splits in `splits/` are already part of the repository (`scripts/make_splits
 
 ## Trained weights
 
-The weights (about 180 MB each) are too large for the repository and Canvas. Download them here:
+The weights (about 180 MB each) are too large for the repository. Download them here:
 **https://github.com/phlppsr/NutritionScore/releases/tag/v1.0**
 
 | Model | File |

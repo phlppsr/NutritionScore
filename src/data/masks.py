@@ -1,7 +1,7 @@
-"""Zutaten-Tabelle, Klassen-Vokabular und Masken von Hand et al.
+"""Ingredient table, class vocabulary and masks of Hand et al.
 
-Verbindet die Maskenbilder (PNG) mit der Zutaten-CSV: Klassennamen -> feste Nummern,
-Maske -> Einzelmasken pro Zutat, Ground Truth pro Zutat und pro Klasse.
+Connects the mask images (PNG) with the ingredient CSV: class names -> fixed numbers,
+label mask -> one binary mask per ingredient, ground truth per ingredient and per class.
 """
 
 from pathlib import Path
@@ -14,9 +14,8 @@ TARGET_COLUMNS = ["mass", "calories", "fat", "carb", "protein"]
 
 
 def load_ingredient_table(data_root: Path) -> pd.DataFrame:
-    """reads hand_annotations/data/ingredient_nutrition.csv (one row per mask).
-    missing nutrition scores (has_nutrition == 0) get NaN 
-    -> rows with has_nutrition == 0 have NaN in all five nutrient columns (kept as NaN on purpose)"""
+    """Reads hand_annotations/data/ingredient_nutrition.csv (one row per mask), sorted by dish and label.
+    Rows with has_nutrition == 0 have NaN in all five nutrient columns (kept as NaN on purpose)."""
 
     data_root = Path(data_root)
     csv_path = data_root / "hand_annotations" / "data" / "ingredient_nutrition.csv"
@@ -40,7 +39,7 @@ def load_ingredient_table(data_root: Path) -> pd.DataFrame:
 
 
 def get_dish_ingredients(table: pd.DataFrame, dish_id: str) -> pd.DataFrame:
-    """Returns the rows of a meal, sorted by label_value"""
+    """Returns the rows of one dish, sorted by label_value."""
 
     rows = table[table["dish_id"] == dish_id]
 
@@ -51,10 +50,10 @@ def get_dish_ingredients(table: pd.DataFrame, dish_id: str) -> pd.DataFrame:
     return rows
 
 
-# --- Klassen-Vokabular -----------------------------------------------------
+# --- class vocabulary ------------------------------------------------------
 
 def build_class_vocab(table: pd.DataFrame) -> dict[str, int]:
-    """build {class-name: number} of all annotation_name-values, sorted, numbers: 0-39"""
+    """Builds {class name: number} from all annotation_name values, sorted alphabetically (0-39)."""
 
     unique_classes = table["annotation_name"].unique()
     sorted_classes = sorted(unique_classes)
@@ -68,7 +67,7 @@ def build_class_vocab(table: pd.DataFrame) -> dict[str, int]:
 
 
 def save_class_vocab(vocab: dict[str, int], path: Path) -> None:
-    """saves the vocab in a JSON-file"""
+    """Saves the vocabulary as <path>/vocab.json."""
 
     path = Path(path)
     full_path = path / "vocab.json"
@@ -79,7 +78,7 @@ def save_class_vocab(vocab: dict[str, int], path: Path) -> None:
 
 
 def load_class_vocab(path: Path) -> dict[str, int]:
-    """Liest das Vokabular aus der JSON-Datei wieder ein."""
+    """Loads the vocabulary from <path>/vocab.json."""
 
     path = Path(path)
     full_path = path / "vocab.json"
@@ -91,7 +90,7 @@ def load_class_vocab(path: Path) -> dict[str, int]:
 
 
 def load_mask(data_root: Path, dish_id: str) -> np.ndarray:
-    """loads the mask of one meal"""
+    """Loads the label mask of one dish (one label value per ingredient, 0 = background)."""
 
     data_root = Path(data_root)
     mask_path = data_root / "hand_annotations" / "data" / "masks" / f"{dish_id}.png"
@@ -106,7 +105,7 @@ def load_mask(data_root: Path, dish_id: str) -> np.ndarray:
 
 
 def split_mask(mask: np.ndarray, label_values: list[int]) -> np.ndarray:
-    """splits mask in binary single masks, for each label one mask"""
+    """Splits the label mask into one binary mask per label value -> [K, H, W] bool."""
 
     if len(label_values) == 0:
         raise ValueError("label_values is empty")
@@ -154,9 +153,9 @@ def build_dish_targets(rows: pd.DataFrame, vocab: dict[str, int]) -> dict:
     for k in range(num_masks):
         slot = cls_index[k]
         if ingr_has_gt[k]:
-            y_cls[slot] += y_ingr[k] # adding 2 masks of the same class
+            y_cls[slot] += y_ingr[k] # two masks of the same class are added up
         else:
-            cls_has_gt[slot] = False # there are some gt labels missing
+            cls_has_gt[slot] = False # a member of this class has no ground truth
     y_cls[~cls_has_gt] = 0.0
 
     return {
@@ -168,12 +167,12 @@ def build_dish_targets(rows: pd.DataFrame, vocab: dict[str, int]) -> dict:
         "cls_has_gt": cls_has_gt }
 
 if __name__ == "__main__":
-    ROOT = Path(__file__).resolve().parents[2]   # data -> src -> Repo-Root
+    ROOT = Path(__file__).resolve().parents[2]   # data -> src -> repo root
     df = load_ingredient_table(ROOT / "data")
     vocab = build_class_vocab(df)
     save_class_vocab(vocab, ROOT / "configs")
 
-    # testing one specific dish
+    # check one dish
     dish_id = "dish_1558725621"
     rows = get_dish_ingredients(df, dish_id)
     mask = load_mask(ROOT / "data", dish_id)

@@ -4,7 +4,7 @@ The left 25 % of every Nutrition5k image (x = 0..160 of 640) is background only.
 We cut it away: 480 x 640 -> 480 x 480 (a square, so it can be scaled evenly).
 
 No torch in here on purpose: the same function works for torch tensors and numpy arrays,
-so image, masks and (later) depth are cut with exactly the same numbers.
+so image, masks and depth maps are cut with exactly the same numbers.
 """
 
 CROP_X0 = 160

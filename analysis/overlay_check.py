@@ -35,10 +35,6 @@ def load_rgb(data_root, dish_id):
 
 def make_overlay(rgb, single_masks, alpha=0.5):
     """rgb [H, W, 3] uint8, single_masks [K, H, W] bool -> overlay image [H, W, 3] uint8."""
-    # 1. copy of rgb as float
-    # 2. for every mask k: color = COLORS[k % len(COLORS)], blend the pixels where the mask is True
-    # 3. back to uint8 and return
-
     float_arr = np.array(rgb, dtype=np.float32, copy=True)
 
     for i, mask in enumerate(single_masks):
@@ -55,7 +51,7 @@ def save_comparison(rgb, overlay, lines, out_path):
     rgb, overlay: uint8 arrays [H, W, 3]
     lines: list of (text, color) tuples, one header line each
     """
-    h, w = rgb.shape[:2]                      
+    h, w = rgb.shape[:2]
     line_height = 14
     header_h = line_height * len(lines) + 6
 

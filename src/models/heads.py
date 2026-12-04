@@ -1,6 +1,6 @@
 """Heads on top of the backbone feature map.
 
-Now: SE block + baseline head (B1). Later: mask pooling module, gram head (M1-M4).
+SEBlock and BaselineHead (B1, B2), mask pooling and MaskPoolingHead (M1-M4), ResidualHead (M3-R).
 """
 
 import torch
@@ -9,7 +9,7 @@ import torch.nn.functional as F
 
 
 class SEBlock(nn.Module):
-    """Squeeze-and-Excitation: learns one weight (0..1) per channel and scales the channels. Channel Attention"""
+    """Squeeze-and-Excitation (channel attention): learns one weight (0..1) per channel and scales the channels."""
 
     def __init__(self, channels, reduction=16):
         super().__init__()
@@ -23,10 +23,10 @@ class SEBlock(nn.Module):
         c = x.shape[1]
 
         # We squeeze the input so it learns to give attention to important parts of the input!
-        squeezed = self.pool(x).reshape(b, c) 
+        squeezed = self.pool(x).reshape(b, c)
         hidden = torch.relu(self.fc1(squeezed))
         weights = torch.sigmoid(self.fc2(hidden))
-        weights = weights.reshape(b, c, 1, 1) 
+        weights = weights.reshape(b, c, 1, 1)
 
         return x * weights
 
