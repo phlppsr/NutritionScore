@@ -3,9 +3,19 @@
 torch==2.14.1
 torchvision==0.29.1
 numpy==2.5.4
-pandas==3.1.0
+pandas==2.3.3
 pillow==12.3.0
-pyyaml>=6.0
+pyyaml==6.0.3
+
+# demo notebook (demo/) and figures (analysis/)
+matplotlib==3.11.2
+notebook==7.6.6
+nbconvert==7.17.2
+ipykernel==7.4.0
 
 # only needed for scripts/download_data.py (Nutrition5k bucket)
 gsutil==5.37
+
+# optional: only needed to recompute the depth maps (src/data/depth.py) and the SAM masks (scripts/sam_masks.py)
+# transformers==5.23.0
+# segment-anything @ git+https://github.com/facebookresearch/segment-anything.git

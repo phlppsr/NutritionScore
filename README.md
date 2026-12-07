@@ -60,9 +60,8 @@ Only needed for single steps:
 
 | Step | Extra package |
 |---|---|
-| Depth maps for M4 (`src/data/depth.py`) | `pip install transformers` |
+| Depth maps for M4 (`src/data/depth.py`) | `pip install transformers==5.23.0` |
 | SAM masks (`scripts/sam_masks.py`) | `pip install git+https://github.com/facebookresearch/segment-anything.git` and the ViT-H checkpoint `sam_vit_h_4b8939.pth` |
-| Figures (`analysis/`) and the demo | `pip install matplotlib notebook` |
 
 ## Data
 
@@ -101,7 +100,6 @@ The helper code is in `demo/demo_utils.py`. It runs on the CPU (a few seconds pe
 Needed: the data (see *Data*), the two weight files in `weights/` (see *Trained weights*) and Jupyter:
 
 ```bash
-pip install notebook matplotlib
 cd demo
 jupyter notebook demo.ipynb          # then: Kernel -> Restart & Run All
 ```
